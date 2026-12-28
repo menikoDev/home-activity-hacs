@@ -31,6 +31,7 @@ from .const import (
 from .cloud import Cloud, CloudConflict, CloudError
 from .crypto import encrypt, key_id, read_public
 from .index import Index
+from .ledger import Ledger
 from .session import Session
 from .source import Source
 from .store import CARDS, Record, Store, photo_name, video_name
@@ -38,6 +39,8 @@ from .video import Video
 
 _LOGGER = logging.getLogger(__name__)
 SIGNAL = f"{DOMAIN}_update"
+# The counting of megabytes is written at most this often, it is not worth more
+COUNT_EVERY = 600
 MISSING = (None, "unavailable", "unknown")
 
 
@@ -56,6 +59,9 @@ class Coordinator:
         self.public: bytes | None = None
         self.enabled, self.guard, self.recording_until = True, False, 0.0
         self._settings: Settings[dict] = Settings(hass, 1, DOMAIN)
+        self._counts: Settings[dict] = Settings(hass, 1, f"{DOMAIN}_usage")
+        self.ledger = Ledger()
+        self._counting = False
         self._cameras = list(dict.fromkeys(filter(None, [self.options.get(CONF_ENTRY), *self.options[CONF_AWAY]])))
         self._sources = {camera: Source(hass, camera) for camera in self._cameras}
         try:
@@ -101,6 +107,10 @@ class Coordinator:
                 self.numbers[camera] = f"c{len(self.numbers) + 1}"
         self._save()
         self.index = Index(await self.hass.async_add_executor_job(self.store.load))
+        counts = await self._counts.async_load()
+        self.ledger = Ledger(counts)
+        if counts is None:
+            self.ledger.adopt(self.index.records)
         await self._clean()
         await self._disk()
         self._key_issue()
@@ -152,6 +162,7 @@ class Coordinator:
         if self.check:
             check, self.check = self.check, None
             await self._end_check(check, hurry=True)
+        await self._counts.async_save(self._counted())
 
     # --- what is true now
 
@@ -387,6 +398,7 @@ class Coordinator:
                 raise
             else:
                 self._cloud_said(None)
+                self.ledger.made(dt_util.utcnow().timestamp(), record.id, name, len(data))
                 await self._arrived(record, name, len(data))
                 return True
         try:
@@ -395,16 +407,31 @@ class Coordinator:
             _LOGGER.error("A file could not be saved: %s", err)
             return False
         record.waiting[name] = len(data)
+        self.ledger.made(dt_util.utcnow().timestamp(), record.id, name, len(data))
+        self._count()
         self._wake.set()
         return True
 
     async def _arrived(self, record: Record, name: str, size: int) -> None:
         record.add(name, cloud=True)
         record.sent += size
+        self.ledger.arrived(dt_util.utcnow().timestamp(), size)
+        self._count()
         now = dt_util.utcnow().timestamp()
         # A running event writes its card now and then, a finished one at once. After a cut the cloud is asked what it has
         if record is not self.record or now - self._saved.get(record.id, 0) > CARD_EVERY:
             await self._card(record)
+
+    def _count(self) -> None:
+        """What waits on the disk now. It grows without the cloud and shrinks with every file that gets there."""
+        self.ledger.disk(dt_util.utcnow().timestamp(), self.index.size)
+        if not self._counting:
+            self._counting = True
+            self._counts.async_delay_save(self._counted, COUNT_EVERY)
+
+    def _counted(self) -> dict:
+        self._counting = False
+        return self.ledger.dump()
 
     async def _card(self, record: Record) -> None:
         self._saved = {record.id: dt_util.utcnow().timestamp()}
@@ -471,6 +498,7 @@ class Coordinator:
             await self._card(record)
             await self.hass.async_add_executor_job(self.store.forget, record.id, name)
         record.waiting.pop(name, None)
+        self._count()
         if self._queue_full:
             await self._disk()
         self._tell()
@@ -525,6 +553,7 @@ class Coordinator:
         for record in self.index.expired(dt_util.utcnow().timestamp(), int(self.options[CONF_DAYS]), float("inf") if self.cloud else float(self.options[CONF_SIZE]), (self.record, self.check)):
             self.index.remove(record)
             await self.hass.async_add_executor_job(self.store.delete, record.id)
+        self._count()
 
     async def _disk(self) -> None:
         self.free_mb = await self.hass.async_add_executor_job(self.store.free_mb)

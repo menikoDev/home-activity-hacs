@@ -58,6 +58,16 @@ def ws_events(hass, connection, msg) -> None:
 
 
 @websocket_api.websocket_command({
+    vol.Required("type"): "home_activity/usage", vol.Required("start"): vol.Coerce(float), vol.Required("end"): vol.Coerce(float),
+})
+@callback
+def ws_usage(hass, connection, msg) -> None:
+    if (mgr := _coordinator(hass)) is None:
+        return connection.send_error(msg["id"], "not_loaded", "Home Activity is not running")
+    connection.send_result(msg["id"], mgr.ledger.between(msg["start"], msg["end"]))
+
+
+@websocket_api.websocket_command({
     vol.Required("type"): "home_activity/set_key", vol.Required("public"): str, vol.Optional("replace", default=False): bool,
 })
 @websocket_api.require_admin
@@ -93,5 +103,5 @@ async def _report(call: ServiceCall) -> dict:
 def async_register(hass: HomeAssistant) -> None:
     hass.services.async_register(DOMAIN, "report", _report, schema=REPORT, supports_response=SupportsResponse.ONLY)
     hass.http.register_view(PhotoView(hass))
-    for command in (ws_info, ws_events, ws_set_key):
+    for command in (ws_info, ws_events, ws_usage, ws_set_key):
         websocket_api.async_register_command(hass, command)

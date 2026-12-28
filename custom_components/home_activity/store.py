@@ -85,7 +85,7 @@ class Record:
                 **({"sent": self.sent} if self.sent else {}), **({} if self.sure else {"sure": False})}
 
     def as_dict(self) -> dict:
-        return {"id": self.id, "start": self.start, "end": self.end, "reason": self.reason, "home": self.home, "guard": self.guard, "photos": sorted(self.photos), "video": sorted(self.video)}
+        return {"id": self.id, "start": self.start, "end": self.end, "reason": self.reason, "home": self.home, "guard": self.guard, "photos": sorted(self.photos), "video": sorted(self.video), "bytes": self.sent + self.size}
 
 
 def photo_name(ms: int, camera: str) -> str:

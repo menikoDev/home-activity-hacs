@@ -23,6 +23,7 @@ class Event:
     fast_until: float
     seen: dict[str, float] = field(default_factory=dict)  # camera: last moment it was wanted
     shot: dict[str, float] = field(default_factory=dict)  # camera: start of its last photo
+    fast: dict[str, float] = field(default_factory=dict)  # camera: end of its own first minutes
 
     @property
     def end(self) -> float:
@@ -52,26 +53,31 @@ class Session:
                     event.reason = why
             event.last = now
             for camera in cameras:
+                # Somebody reaches this camera late, or comes back to it after a pause: that is worth a video of its own
+                if now - event.seen.get(camera, float("-inf")) > GAP:
+                    event.fast[camera] = now + FAST_FOR
                 event.seen[camera] = now
         return ended, began
+
+    def _fast(self, now: float, camera: str) -> bool:
+        return now < max(self.event.fast_until, self.event.fast.get(camera, 0.0))
 
     def due(self, now: float, allowed: set[str]) -> list[str]:
         """Cameras whose next photo is due. A camera that is not allowed any more gets no tail."""
         event = self.event
         if event is None:
             return []
-        every = FAST_EVERY if now < event.fast_until else SLOW_EVERY
         return [
             camera for camera, seen in event.seen.items()
-            if camera in allowed and now - seen <= TAIL and now - event.shot.get(camera, float("-inf")) >= every - 0.05
+            if camera in allowed and now - seen <= TAIL and now - event.shot.get(camera, float("-inf")) >= (FAST_EVERY if self._fast(now, camera) else SLOW_EVERY) - 0.05
         ]
 
     def filming(self, now: float, allowed: set[str], record: bool) -> set[str]:
         """Cameras whose video belongs to the event. As long as photos come every few seconds, by hand for the whole time."""
         event = self.event
-        if event is None or not (record or now < event.fast_until):
+        if event is None:
             return set()
-        return {camera for camera, seen in event.seen.items() if camera in allowed and now - seen <= TAIL}
+        return {camera for camera, seen in event.seen.items() if camera in allowed and now - seen <= TAIL and (record or self._fast(now, camera))}
 
     def close(self) -> Event | None:
         event, self.event = self.event, None
