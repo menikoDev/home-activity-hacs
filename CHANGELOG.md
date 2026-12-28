@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.7.0] - 2026-12-28
+
+### Added
+
+- All cameras together: a tile beside the picture shows every camera of a recording at the same moment, on one clock, with video and photos. Tap a camera and it grows, time and playing go on. The button in the corner, Escape or the key 0 leads back. The page remembers the choice.
+- A camera is marked yellow while something moves in a room it watches, like the rooms beside it.
+- The live window can show all cameras together as well. A camera that is off stays off.
+
 ## [0.6.0] - 2026-12-28
 
 ### Changed
