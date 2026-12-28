@@ -196,6 +196,17 @@ class Coordinator:
         lens = self._lens(camera)
         return lens is not None and self.state(lens) != "off"
 
+    def _switch(self, camera: str, power: dict[str, str]) -> dict | None:
+        """What makes a camera see or not: the switch of its power, or the privacy switch on the device of its lens cover."""
+        if switch := power.get(camera):
+            return {"entity": switch, "on": "on"}
+        registry = er.async_get(self.hass)
+        lens = registry.async_get(self._lens(camera) or "")
+        if lens is None or lens.device_id is None:
+            return None
+        found = [e.entity_id for e in er.async_entries_for_device(registry, lens.device_id) if e.domain == "switch" and "privacy" in e.entity_id]
+        return {"entity": found[0], "on": "off"} if len(found) == 1 else None
+
     def _waking(self, camera: str, stamp: float) -> bool:
         lens = self.hass.states.get(self._lens(camera) or "")
         return lens is not None and stamp - lens.last_changed.timestamp() < LENS_WAKE
@@ -638,7 +649,7 @@ class Coordinator:
             "cameras_failing": [self._name(camera) for camera in self.failing()], "enabled": self.enabled and self.public is not None, "disk_full": self._disk_full or self._queue_full,
             "cloud": {"fine": self.cloud.fine, "waiting": self.index.waiting, "sent_mb": round(self.index.sent / 1e6), "limit_mb": CLOUD_MB, "full": self._cloud_full} if self.cloud else None,
             "free_gb": round(self.free_mb / 1000, 1) if self.free_mb is not None else None, "restart": self.time(restarts[0]) if restarts else None,
-            "hints": [{"domain": issue.domain, "id": issue.issue_id, "new": issue.created.timestamp() >= since, "severity": issue.severity.value if issue.severity else None} for issue in hints],
+            "hints": [{"domain": issue.domain, "id": issue.issue_id, "new": issue.created.timestamp() >= since, "severity": str(issue.severity) if issue.severity else None} for issue in hints],
         }
 
     async def _history(self, entities: list[str], since: float, until: float) -> dict[str, report.History]:
@@ -700,7 +711,7 @@ class Coordinator:
             "home": self.options[CONF_HOME], "door": self.options.get(CONF_DOOR),
             "cameras": [
                 {"entity": camera, "id": self.numbers[camera], "old": camera.split(".", 1)[1], "name": self._camera_name(camera),
-                 "closed": self._lens(camera), "power": power.get(camera), "failing": self._sources[camera].failing, "video": self._videos[camera].has, "no_video": self._videos[camera].failing} for camera in self._cameras
+                 "closed": self._lens(camera), "power": power.get(camera), "switch": self._switch(camera, power), "live": (self.options.get(CONF_STREAMS) or {}).get(camera) or camera, "failing": self._sources[camera].failing, "video": self._videos[camera].has, "no_video": self._videos[camera].failing} for camera in self._cameras
             ],
             "motion": [{"entity": entity, "room": self._room(entity)} for entity in self.options[CONF_MOTION]],
             "asleep": [{"entity": entity, "room": self._room(entity)} for entity in self.options[CONF_ASLEEP]],
