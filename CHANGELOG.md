@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.4.0] - 2026-12-28
+
+### Added
+
+- One timeline for the whole day, like in a video editor: the day in small, a track with pictures for every camera, one playhead. Zoom with the buttons, with + and −, or with two fingers on a trackpad; move the playhead and the picture follows. The rooms are behind the button Rooms.
+- "Watch the day" plays all recordings one after the other.
+- Auto, Video or Photos: Auto plays video and fills the time without video with photos. Changing it stays at the same moment.
+- Keys work on the whole page, not only after a click into the player: Space, J K L, arrows, 1 to 9 for the cameras, V, W, Z, F. H shows them all.
+- The page tells which cameras record video at this moment, with a red dot. A stream that is only kept ready for the seconds before an event is not counted. The sensor Recording has the same list in its attribute `video`.
+
+### Fixed
+
+- The day shows when a camera on a stream address really had power, not that it was always on. Its power switch, chosen under "Switches of cameras", belongs to the camera when its name begins with the name of the camera.
+- No black photo right after a lens opened: the first photo waits 6 seconds, until the camera has found its light or night vision. Video does not wait.
+- A watch that is switched off and on again within two minutes goes on. Before, the recording that still ran was missing in its numbers.
+- Changing the cloud settings no longer leaves a warning about reloading in the log.
+
 ## [0.3.0] - 2026-12-28
 
 ### Added

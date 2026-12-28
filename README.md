@@ -45,7 +45,7 @@ Photos wait on the disk up to the space set for them. When it is full, new photo
 
 ## The page
 
-Video and photos of an event are on one time line. Tap the picture to play, twice to look closer; the keys: space, arrows, F. Save gives an ordinary MP4 or JPG, not encrypted any more. `/home-activity?event=last` opens the newest recording, for links in notifications.
+Video and photos of an event are on one time line. Auto plays video and fills the time without video with photos; Video or Photos shows only one of them. Tap the picture to play, twice to look closer. Below is the whole day on one timeline, with a track for every camera: move the playhead, zoom, tap a clip to play it, or press Watch the day to see all recordings one after the other. The key H shows all keys. Save gives an ordinary MP4 or JPG, not encrypted any more. `/home-activity?event=last` opens the newest recording, for links in notifications.
 
 ## A report for your messages
 
