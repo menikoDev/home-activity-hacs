@@ -25,7 +25,17 @@ What it does not protect: photos are locked, not signed, so whoever can write to
 
 ## Space
 
-Photos stay for 14 days and take 3 GB at most, the oldest go first. Both can be changed. Below 3 GB of free disk space no photos are taken and Home Assistant shows a repair notice. `sensor.home_activity_free_space` is there for an earlier warning. The files are in `/media/home_activity`: leave Media out of your backups if these should stay small.
+Photos stay for 14 days and take 3 GB at most, the oldest go first. Both can be changed. Below 3 GB of free disk space no photos are taken and Home Assistant shows a repair notice. The sensor Free Space is there for an earlier warning. The files are in `/media/home_activity`: leave Media out of your backups if these should stay small.
+
+## Copy in the cloud
+
+With Cloudflare R2 every encrypted photo goes straight to the cloud. When it does not answer within 8 seconds, the photo goes to the disk and is uploaded later, the oldest first. It leaves the disk only after the cloud has confirmed it. If the power goes in the middle of an event, everything up to the last seconds is already there.
+
+The name is the address, the same on the disk and in the cloud: `2026-12-28/141503-a3f1/1798467303120_c1.hap` is day, event, time and camera. So no list can get lost. Cameras are only numbers, which number is which camera stands in the encrypted `start.hap` and `end.hap` of every event. Cloudflare can see times, sizes and numbers.
+
+Home Activity never deletes or overwrites in the cloud. Set two rules on the bucket: a lock for as long as you want to be safe from deletion, and a lifecycle rule that deletes one day later than your days here. Then: Settings → Devices & services → Home Activity → ⋮ → Reconfigure. The keys are saved in Home Assistant like the passwords of other integrations, so they are also in its backups. Use a token for this one bucket only.
+
+Photos wait on the disk up to the space set for them. When it is full, new photos stop and the waiting ones stay. The page loads photos through Home Assistant, so the bucket can stay private.
 
 ## Installation
 
