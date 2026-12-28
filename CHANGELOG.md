@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.2] - 2026-12-28
+
+### Fixed
+
+- When a recording ended, the video connection to the camera was cut without a word. A camera can take that for somebody still watching and keep its light on. Now it is told.
+
 ## [0.10.1] - 2026-12-28
 
 ### Changed
