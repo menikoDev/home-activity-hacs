@@ -16,7 +16,7 @@ export function clips(events, x, l, R, tw) {
   while (G.length > 1 && G.length * (tw + GAP) - GAP > R - l) { const g = G.pop(); G[G.length - 1].events.push(...g.events); }
   let end = l; for (const g of G) { g.left = Math.max(end, Math.min(R - tw, x(g.events[0].from))); end = g.left + tw + GAP; }
   // The last ones may have been pushed over the edge: back again
-  let top = R + GAP; for (const g of [...G].reverse()) { g.left = Math.max(l, Math.min(g.left, top - GAP - tw)); const E = g.events, w = x(E[E.length - 1].b) - g.left; g.width = Math.max(tw, Math.min(w, top - GAP - g.left)); top = g.left; g.cover = E.find((e) => e.door && e.away) || E.find((e) => e.away) || E.find((e) => e.door) || E[E.length - 1]; }
+  let top = R + GAP; for (const g of [...G].reverse()) { g.left = Math.max(l, Math.min(g.left, top - GAP - tw)); const E = g.events, w = x(Math.max(...E.map((e) => e.b))) - g.left; g.width = Math.max(tw, Math.min(w, top - GAP - g.left)); top = g.left; g.cover = E.find((e) => e.door && e.away) || E.find((e) => e.away) || E.find((e) => e.door) || E[E.length - 1]; }
   return G;
 }
 // view: [from, to], rooms: show them, tracks: [{ id, name, list (when it was on), events }]

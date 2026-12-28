@@ -79,7 +79,7 @@ export class Player {
       if (!this.v.hidden && this.reel) {
         this.v.playbackRate = this.speed; await this.v.play().catch(() => {}); let still = 0, last = -1;
         // The video leads. A hole in it, or its end, gives the lead back
-        while (mine() && !this.v.hidden) { await wait(80); if (!mine() || !this.reel) return; const t = this.reel.now; still = t === last ? still + 80 : 0; last = t; this.t = t; if (!this.film(t + 40 * this.speed) || this.v.ended) break; if (still > 12000) { this.stop(); return this.say('The video does not load'); } this.told(); }
+        while (mine() && !this.v.hidden) { await wait(80); if (!mine() || !this.reel) return; const t = this.reel.now; still = t === last ? still + 80 : 0; last = t; this.t = t; if (!this.film(t + 40 * this.speed) || this.v.ended) break; /* a fast video stops a little before a hole, because nothing follows */ if (still > 300 && !this.film(t + Math.max(300, 150 * this.speed))) break; if (still > 12000) { this.stop(); return this.say('The video does not load'); } this.told(); }
         if (!mine()) return; this.v.pause(); const f = this.film(this.t), n = this.next(f ? f[0] + f[2] - 1 : this.t); if (n === Infinity) return this.done(); this.t = n; continue;
       }
       const n = this.next(this.t); await wait(Math.max(30, 450 / this.speed - (Date.now() - at))); if (!mine()) return; if (n === Infinity) return this.done(); this.t = n;

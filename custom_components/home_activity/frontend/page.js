@@ -5,6 +5,7 @@ import { Player } from './player.js';
 import { FILTER, build, group, inside, midnight, plusDays, total } from './day.js';
 import { draw, moment } from './lanes.js';
 import { clock, dayName, esc, hm, hms, long, size } from './words.js';
+import { Live } from './live.js';
 import { KeyPanel } from './keypanel.js';
 import { STYLE } from './style.js';
 
@@ -12,11 +13,12 @@ const I = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="curren
 const PLAY = I('M8 5v14l11-7z'), STOP = I('M6 5h4v14H6zM14 5h4v14h-4z'), MENU = I('M3 6h18v2H3zM3 11h18v2H3zM3 16h18v2H3z');
 const BACK = I('M6 6h2v12H6zm3.5 6 8.5 6V6z'), NEXT = I('m6 18 8.5-6L6 6zM16 6v12h2V6z'), FULL = I('M5 5h6v2H7v4H5zm8 0h6v6h-2V7h-4zM5 13h2v4h4v2H5zm12 0h2v6h-6v-2h4z'), DOWN = I('M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z'), FILM = I('M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z'), DOOR = I('M19 19V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v14H3v2h18v-2zm-4-6h-2v-2h2z'), KEYB = I('M20 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zM5 8h2v2H5zm0 3h2v2H5zm11 6H8v-2h8zm0-4h-2v-2h2zm0-3h-2V8h2zm-3 3h-2v-2h2zm0-3h-2V8h2zm-3 3H8v-2h2zm0-3H8V8h2zm9 3h-2v-2h2zm0-3h-2V8h2z'), DOTS = I('M7 10l5 5 5-5z');
 const SHIELD = I('M12 1 3 5v6c0 5.6 3.8 10.7 9 12 5.2-1.3 9-6.4 9-12V5zm-1.5 16L6.5 13l1.4-1.4 2.6 2.6 6-6 1.4 1.4z'), REC = I('M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z'), CAM = I('M4 5h4l2-2h4l2 2h4a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm8 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10z');
-const KEYS = [['Space', 'play or stop'], ['J K L', 'backwards, stop, forwards. J or L again is faster'], ['← →', '5 seconds. With Shift: to the next picture'], ['↑ ↓', 'newer or older recording'], ['1 2 3', 'camera'], ['V', 'video and photos, only video, only photos'], ['W', 'watch the whole day'], ['+ −', 'zoom the timeline'], ['Z', 'whole day, or this recording'], ['[ ]', 'day before, day after'], ['F', 'full screen'], ['H', 'these keys']];
+const EYE = I('M12 4.5C7 4.5 2.7 7.6 1 12c1.7 4.4 6 7.5 11 7.5s9.3-3.1 11-7.5c-1.7-4.4-6-7.5-11-7.5zM12 17a5 5 0 1 1 0-10 5 5 0 0 1 0 10zm0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'), PIP = I('M19 11h-8v6h8zm4 8V5a2 2 0 0 0-2-2H3a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2zm-2 0H3V5h18z'), SHUT = I('m19 6.4-1.4-1.4L12 10.6 6.4 5 5 6.4 10.6 12 5 17.6 6.4 19l5.6-5.6 5.6 5.6 1.4-1.4-5.6-5.6z');
+const KEYS = [['Space', 'play or stop'], ['J K L', 'backwards, stop, forwards. J or L again is faster'], ['← →', '5 seconds. With Shift: to the next picture'], ['↑ ↓', 'newer or older recording'], ['1 2 3', 'camera'], ['V', 'video and photos, only video, only photos'], ['W', 'watch the whole day'], ['+ −', 'zoom the timeline'], ['Z', 'whole day, or this recording'], ['[ ]', 'day before, day after'], ['C', 'live picture'], ['F', 'full screen'], ['H', 'these keys']];
 const HTML = `<div class="r"><div class="top"><button class="menu" type="button" aria-label="Menu">${MENU}</button><h1>Home Activity</h1><button class="btn q lk" type="button"></button>
 <div class="pick" role="group" aria-label="Day"><button class="prev" type="button" aria-label="Day before">‹</button><span class="day"></span><button class="next" type="button" aria-label="Day after">›</button></div>
 <div class="pick flt" role="group" aria-label="Show"><button type="button" data-f="all">All</button><button type="button" data-f="photo">Recordings</button><button type="button" data-f="door">Doors</button><button type="button" data-f="away">Nobody home</button></div></div>
-<div class="card bar"><div class="says"><p class="state" role="status"></p><p class="live" hidden></p></div><button type="button" class="tg" data-s="photos">${CAM}<span>Cameras</span></button><button type="button" class="tg" data-s="guard">${SHIELD}<span>Guard</span></button><button type="button" class="tg rec" data-s="record">${REC}<span>Record now</span></button></div>
+<div class="card bar"><div class="says"><p class="state" role="status"></p><p class="live" hidden></p></div><button type="button" class="tg" data-s="photos">${CAM}<span>Allow recording</span></button><button type="button" class="tg" data-s="guard">${SHIELD}<span>Guard</span></button><button type="button" class="tg rec" data-s="record">${REC}<span>Record now</span></button><div class="eyebar" role="group" aria-label="Cameras"></div></div>
 <div class="card lock keybox" hidden></div>
 <div class="main"><div class="left"><div class="card now"><div><div class="pic"><video muted playsinline hidden></video><img alt="" hidden><div class="none"></div><div class="stamp"></div></div>
 <div class="scrub" role="slider" tabindex="0" aria-label="Time in this recording" aria-valuemin="0"><div class="marks"></div><div class="head"></div></div><div class="ends"></div>
@@ -27,7 +29,9 @@ const HTML = `<div class="r"><div class="top"><button class="menu" type="button"
 <div class="card ls"><h2 class="lh">Events</h2><div class="gone"></div><div class="scroll list"></div></div>
 <div class="card day1"><div class="dh"><h2>The day</h2><button type="button" class="btn tour">${PLAY}<span></span></button><p class="sum total"></p><button type="button" class="btn q rm" aria-pressed="false">Rooms</button><div class="pick zm" role="group" aria-label="Zoom"><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="all">Whole day</button><button type="button" data-z="in" aria-label="Zoom in">+</button></div></div>
 <div class="lanes"></div><p class="tip" aria-hidden="true"></p><div class="key"><span><i style="--c:#ffd36b"></i>recording</span><span><i style="--c:#5fd0b5"></i>camera on</span><span><i style="--c:#6ea8f5"></i>motion</span><span><i style="--c:#ff9d7a"></i>door open</span><span><i style="--c:#c9a2ff"></i>asleep</span><span><i style="--c:#46557f"></i>nobody home</span></div></div></div>
-<div class="help" hidden><div class="card" role="dialog" aria-label="Keys"><h2>Keys</h2><dl>${KEYS.map(([k, t]) => `<dt>${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${t}</dd>`).join('')}</dl><button type="button" class="btn">Close</button></div></div><p class="dim foot"></p></div>`;
+<div class="air" hidden><div class="card" role="dialog" aria-label="Live picture"><div class="ah"><div class="pick at1" role="group" aria-label="Camera"></div><button type="button" class="x" aria-label="Close">${SHUT}</button></div>
+<div class="tv"><video muted playsinline></video><div class="off"><p role="status"></p><button type="button" class="btn go"></button></div></div>
+<div class="af"><span class="dot"></span><p class="say"></p><button type="button" class="btn q sw"></button><button type="button" class="x pip" aria-label="Small window over the others" title="Small window over the others">${PIP}</button><button type="button" class="x big" aria-label="Full screen">${FULL}</button></div></div></div><div class="help" hidden><div class="card" role="dialog" aria-label="Keys"><h2>Keys</h2><dl>${KEYS.map(([k, t]) => `<dt>${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${t}</dd>`).join('')}</dl><button type="button" class="btn">Close</button></div></div><p class="dim foot"></p></div>`;
 
 class HomeActivityPage extends HTMLElement {
   constructor() {
@@ -52,14 +56,17 @@ class HomeActivityPage extends HTMLElement {
     try { this.player.mode = localStorage.getItem('home-activity-mode') || 'auto'; } catch (e) { /* a private window */ }
     try { this.rooms = !!localStorage.getItem('home-activity-rooms'); } catch (e) { this.rooms = false; }
     document.addEventListener('fullscreenchange', this.leave = () => { if (!document.fullscreenElement) this.shadowRoot.querySelector('.now').classList.remove('all'); });
-    this.hands($('.lanes'));
+    this.hands($('.lanes')); this.asked = {}; this.said = '';
+    this.air = new Live($('.tv video'), () => this._hass.connection, (t) => { this.said = t; if (this.onair) this.eyes(); });
+    on('.eyebar', 'click', (e) => { const b = e.target.closest('[data-e]'), c = b && this.info.cameras[b.dataset.i]; if (c) { if (b.dataset.e === 'live') this.watching(c); else this.power(c); } });
+    on('.air', 'click', (e) => { if (e.target === e.currentTarget) return this.watching(null); const b = e.target.closest('button'); if (!b) return; if (b.dataset.i) this.watching(this.info.cameras[b.dataset.i]); else if (b.matches('.sw,.go')) this.power(this.live1()); else if (b.matches('.pip')) this.float(); else if (b.matches('.big')) this.wide1(); else this.watching(null); });
   }
   set narrow(v) { this.shadowRoot.querySelector('.r').classList.toggle('narrow', !!v); }
   set hass(h) { const first = !this._hass; this._hass = h; if (first && this.isConnected) this.start(); else if (this.info) this.states(); }
   // The page is dark already. Browser add-ons that make pages dark would turn its light buttons black, this mark tells them to leave it. HA's other pages do not get it
   lock(on) { let m = document.head.querySelector('meta[name=darkreader-lock]'); if (on && !m) { m = document.createElement('meta'); m.name = 'darkreader-lock'; document.head.append(m); this.mark = m; } else if (!on && this.mark) { this.mark.remove(); this.mark = null; } }
   connectedCallback() { this.lock(true); this.tabIndex = -1; window.addEventListener('keydown', this.keys); this.focus({ preventScroll: true }); document.addEventListener('fullscreenchange', this.leave); if (this._hass) this.start(); this.sized = new ResizeObserver(() => { if (this.day && this.clientWidth !== this.wide) this.draw(); }); this.sized.observe(this); }
-  disconnectedCallback() { this.lock(false); window.removeEventListener('keydown', this.keys); this.player.close(); document.removeEventListener('fullscreenchange', this.leave); clearInterval(this.fresh); this.sized && this.sized.disconnect(); this.files.clear(); this.token++; }
+  disconnectedCallback() { this.lock(false); window.removeEventListener('keydown', this.keys); this.watching(null); this.player.close(); document.removeEventListener('fullscreenchange', this.leave); clearInterval(this.fresh); this.sized && this.sized.disconnect(); this.files.clear(); this.token++; }
   async start() {
     clearInterval(this.fresh); this.fresh = setInterval(() => { if (!document.hidden && this.offset === 0) this.load(true); }, 15000);
     try { this.info = await this._hass.callWS({ type: 'home_activity/info' }); } catch (e) { this.note('Home Activity is not running. Look at Settings, Devices & services'); return; }
@@ -69,12 +76,37 @@ class HomeActivityPage extends HTMLElement {
   unlock(key) { this.player.close(); this.key = key; this.files.setKey(key); this.$('.lk').textContent = key ? 'Lock' : 'Unlock'; this.showKey(false, true); this.states(); if (this.day) this.draw(); }
   showKey(open, quiet) { if (!open && !quiet) { this.skipped = true; this.keyPanel.close(); } this.$('.keybox').hidden = !open; this.$('.main').hidden = open; if (open) { this.player.stop(); this.keyPanel.open(this.info, !!(this._hass.user || {}).is_admin); } else if (this.day) this.draw(); }
   note(t) { this.$('.state').textContent = t; }
+  // A camera sees: its lens is open or its power is on. Without a switch it always does
+  sees(c) { const S = this._hass.states, s = (e) => (S[e] || {}).state; if (c.closed) return s(c.closed) === 'off'; return !c.switch || s(c.switch.entity) === c.switch.on; }
+  async power(c) {
+    if (!c || !c.switch) return; const want = !this.sees(c), k = c.entity, w = c.switch; if (this.asked[k]) return; this.asked[k] = { want }; this.eyes();
+    // The camera itself says whether it worked. A lens takes some seconds
+    this.asked[k].late = setTimeout(() => { delete this.asked[k]; this.note(`${c.name} did not switch ${want ? 'on' : 'off'}. Try again`); this.eyes(); }, 20000);
+    try { await this._hass.callService('switch', want === (w.on === 'on') ? 'turn_on' : 'turn_off', { entity_id: w.entity }); } catch (e) { clearTimeout((this.asked[k] || {}).late); delete this.asked[k]; this.eyes(); this.note(`${c.name}: Home Assistant could not switch it`); }
+  }
+  live1() { return this.info.cameras.find((c) => c.entity === this.onair); }
+  eyes() {
+    const C = this.info.cameras, busy = (c) => this.asked[c.entity]; for (const c of C) { const a = busy(c); if (a && this.sees(c) === a.want) { clearTimeout(a.late); delete this.asked[c.entity]; } }
+    const html = C.map((c, i) => { const on = this.sees(c), a = busy(c); return `<div class="eye${on ? ' on' : ''}"><i class="dot"></i><b>${esc(c.name)}</b>${c.switch ? `<button type="button" role="switch" class="sl${a ? ' wait' : ''}" data-e="power" data-i="${i}" aria-checked="${a ? a.want : on}" aria-label="${esc(c.name)}: the camera is ${on ? 'on' : 'off'}"><i></i></button>` : '<small>always on</small>'}<button type="button" class="lv" data-e="live" data-i="${i}" aria-label="${esc(c.name)}, live picture">${EYE}<span>Live</span></button></div>`; }).join(''), box = this.$('.eyebar');
+    if (box.was !== html) { const f = this.shadowRoot.activeElement, d = f && box.contains(f) ? `[data-e=${f.dataset.e}][data-i="${f.dataset.i}"]` : ''; box.was = html; box.innerHTML = html; if (d) box.querySelector(d).focus(); }
+    const c = this.live1(); if (!c) return; const on = this.sees(c), a = busy(c), $ = this.$, tabs = C.map((x, i) => `<button type="button" data-i="${i}" aria-pressed="${x === c}">${esc(x.name)}</button>`).join(''), T = $('.at1'); if (T.was !== tabs) { T.was = tabs; T.innerHTML = tabs; }
+    if (on) this.air.open(c.live || c.entity); else this.air.stop(); $('.tv').classList.toggle('none1', !on || !!this.said); $('.off p').textContent = !on ? (a ? `${c.name} is starting…` : `${c.name} is off`) : this.said;
+    $('.off .go').hidden = on || !c.switch || !!a; $('.off .go').textContent = 'Turn on'; $('.sw').hidden = !c.switch || !on; $('.sw').disabled = !!a; $('.sw').textContent = a ? 'Turning off…' : 'Turn off'; $('.air .dot').classList.toggle('on', on && !this.said); $('.say').textContent = !on ? 'Nobody can look through this camera now' : this.said ? '' : 'Live. This window records nothing'; for (const q of ['.pip', '.big']) $(q).disabled = !on || !!this.said;
+  }
+  // Opening the window never wakes a camera: one that is off stays off until its button is pressed
+  watching(c) {
+    if (!c) { if (!this.onair) return; this.onair = null; this.$('.air').hidden = true; this.air.stop(); if (document.pictureInPictureElement) document.exitPictureInPicture().catch(() => {}); if (document.fullscreenElement) document.exitFullscreen(); this.focus({ preventScroll: true }); return; }
+    const fresh = !this.onair; if (this.onair !== c.entity) { this.air.stop(); this.said = ''; } this.onair = c.entity; this.player.stop(); this.tour = false; this.$('.air').hidden = false; const v = this.$('.tv video'); this.$('.pip').hidden = !(document.pictureInPictureEnabled && v.requestPictureInPicture); this.eyes(); if (fresh) this.$('.ah .x').focus({ focusVisible: false });
+  }
+  async float() { const v = this.$('.tv video'); try { if (document.pictureInPictureElement) await document.exitPictureInPicture(); else await v.requestPictureInPicture(); } catch (e) { this.$('.say').textContent = 'The browser did not allow a small window'; } }
+  wide1() { const b = this.$('.tv'), v = b.querySelector('video'); if (document.fullscreenElement) document.exitFullscreen(); else if (b.requestFullscreen) b.requestFullscreen().catch(() => {}); else if (v.webkitEnterFullscreen) v.webkitEnterFullscreen(); }
   states() {
+    this.eyes();
     const S = this._hass.states, on = (e) => (S[e] || {}).state === 'on', E = this.info.entities, w = S[E.watching], bad = (w && w.attributes.failing) || [], home = on(this.info.home), names = this.info.cameras.filter((c) => bad.includes(c.entity)).map((c) => c.name);
     this.$('.bar').querySelectorAll('[data-s]').forEach((b) => { const e = E[b.dataset.s], x = on(e); b.classList.toggle('on', x); b.setAttribute('aria-pressed', x); b.disabled = !S[e] || S[e].state === 'unavailable'; });
     const r = S[E.recording], film = (r && r.state === 'on' && r.attributes.video) || [], live = this.$('.live');
     live.hidden = !(r && r.state === 'on'); live.classList.toggle('red', !!film.length); live.textContent = film.length ? 'Video now: ' + this.info.cameras.filter((c) => film.includes(c.entity)).map((c) => c.name).join(', ') : 'No camera records video now, photos only';
-    this.note([!this.info.key ? 'No key yet, nothing is recorded' : !on(E.photos) ? 'Cameras are off' : this.info.disk_full ? 'The disk is almost full, recording stopped' : on(E.record) ? 'All open cameras record now' : on(E.recording) ? 'Recording now' : on(E.guard) ? 'Guard is on: every movement is recorded' : home ? 'Somebody is home: only the entry door is recorded' : 'Nobody is home: every movement is recorded', names.length ? 'no photo from ' + names.join(', ') : '', this.info.cloud && this.info.cloud.full ? 'the cloud is almost full, photos only' : ''].filter(Boolean).join(' · '));
+    this.note([!this.info.key ? 'No key yet, nothing is recorded' : !on(E.photos) ? 'Recording is not allowed' : this.info.disk_full ? 'The disk is almost full, recording stopped' : on(E.record) ? 'All open cameras record now' : on(E.recording) ? 'Recording now' : on(E.guard) ? 'Guard is on: every movement is recorded' : home ? 'Somebody is home: only the entry door is recorded' : 'Nobody is home: every movement is recorded', names.length ? 'no photo from ' + names.join(', ') : '', this.info.cloud && this.info.cloud.full ? 'the cloud is almost full, photos only' : ''].filter(Boolean).join(' · '));
   }
   go(n) { const d = Math.min(0, this.offset + n); if (d === this.offset) return; this.player.stop(); this.tour = false; this.view = null; this.offset = d; this.cur = null; this.load(); }
   async load(quiet) {
@@ -180,11 +212,13 @@ class HomeActivityPage extends HTMLElement {
   pace(n) { this.player.pace(n); this.$('.spd').textContent = n + '×'; }
   help(on) { this.$('.help').hidden = !on; if (on) this.$('.help button').focus(); else this.focus({ preventScroll: true }); }
   key1(e) {
-    const f = e.composedPath()[0], P = this.player; if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || !this.key || !this.day || this.$('.main').hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName) || f.isContentEditable) return;
+    const f = e.composedPath()[0], P = this.player; if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented) return;
+    if (this.onair) { const c = /^[1-9]$/.test(e.key) && this.info.cameras[e.key - 1], x = e.key.toLowerCase(); if (c) this.watching(c); else if (x === 'escape' || x === 'c') this.watching(null); else if (x === 'f') this.wide1(); else return; e.preventDefault(); return; }
+    if ( !this.key || !this.day || this.$('.main').hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName) || f.isContentEditable) return;
     // Another part of Home Assistant, a dialog for example, has its own keys
     if (f !== document.body && f !== document.documentElement && !e.composedPath().includes(this)) return; const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, some = !!P.event, tab = f.tagName === 'BUTTON' && f.matches(':focus-visible');
     if (!this.$('.help').hidden) { if (k === 'Escape' || k === 'h') { this.help(false); e.preventDefault(); } return; } if ((k === ' ' || k === 'Enter') && tab) return;
-    if (k === 'h') this.help(true); else if (k === 'w') this.watch(); else if (k === '[' || k === ']') this.go(k === '[' ? -1 : 1); else if (k === '+' || k === '=') this.zoom(.4); else if (k === '-') this.zoom(2.5); else if (k === 'z') { if (this.view || !this.cur) this.zoom(0); else { const c = this.cur, p = Math.max(30, (c.b - c.a) * .15); this.look((c.from || c.a) - p, c.b + p); } }
+    if (k === 'h') this.help(true); else if (k === 'c') this.watching(this.info.cameras.find((c) => this.alike(c.id, P.cam)) || this.info.cameras[0]); else if (k === 'w') this.watch(); else if (k === '[' || k === ']') this.go(k === '[' ? -1 : 1); else if (k === '+' || k === '=') this.zoom(.4); else if (k === '-') this.zoom(2.5); else if (k === 'z') { if (this.view || !this.cur) this.zoom(0); else { const c = this.cur, p = Math.max(30, (c.b - c.a) * .15); this.look((c.from || c.a) - p, c.b + p); } }
     else if (k === 'ArrowUp' || k === 'ArrowDown') this.step(k === 'ArrowUp' ? -1 : 1); else if (k === 'Escape' && this.$('.now').classList.contains('all')) this.full(); else if (!some) return;
     else if (k === ' ') this.toggle(); else if (k === 'k') P.stop(); else if (k === 'l') { const on = P.run && this.way !== 'j'; if (on) this.pace(Math.min(8, P.speed * 2)); else { P.stop(); this.pace(1); P.play(); } this.way = 'l'; } else if (k === 'j') { const on = P.run && this.way === 'j'; if (on) this.pace(Math.min(8, P.speed * 2)); else { P.stop(); this.pace(1); P.back(); } this.way = 'j'; }
     else if (k === 'ArrowLeft' || k === 'ArrowRight') { const d = k === 'ArrowLeft' ? -1 : 1; P.stop(); P.seek(e.shiftKey ? P.beside(d) : P.t + d * 5000); } else if (k === 'Home' || k === 'End') { P.stop(); P.seek(P.range()[k === 'Home' ? 0 : 1]); } else if (/^[1-9]$/.test(k)) { const c = this.scale.tracks[k - 1]; if (c) this.camera(c.id); } else if (k === 'f') this.full(); else if (k === 'v' && !this.$('.mode').hidden) this.how({ auto: 'video', video: 'photo', photo: 'auto' }[P.way]); else return;
