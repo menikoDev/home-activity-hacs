@@ -18,7 +18,7 @@ export const inside = (list, t) => list.some(([a, b]) => t >= a && t <= b);
 
 const PLACE = { bed: 'In the bed', sofa: 'On the sofa', floor: 'On the floor' };
 export const place = (a) => PLACE[(a || {}).place] || (a && a.place ? String(a.place) : '');
-const WHY = { door: 'Door opened', motion: 'Motion', record: 'Started by hand' };
+const WHY = { door: 'Door opened', motion: 'Motion', record: 'Started by hand', check: 'Check photos' };
 
 export function build(info, history, events, start, end) {
   const on = (s) => s === 'on', H = (id, w = on) => spans(history[id], w, start, end), rooms = new Map(), sleep = [], room = (n) => rooms.get(n) || rooms.set(n, []).get(n);
@@ -28,11 +28,16 @@ export function build(info, history, events, start, end) {
   // Where nothing is known, people may be home or not: the day shows only what was surely "away"
   const away = H(info.home, (s) => s === 'off'), door = info.door ? H(info.door) : [], ends = (e) => Math.min(end, e.end || Date.now() / 1000);
   const cams = [...info.cameras.map((c) => ({ name: c.name, list: join(H(c.closed || c.entity, c.closed ? (s) => s === 'off' : (s) => !['unavailable', 'unknown'].includes(s)), 5) })), ...info.watched.map((c) => ({ name: c.name, list: join(H(c.entity), 5) }))];
-  const shot = events.map((e) => ({ kind: 'photo', id: e.id, a: Math.max(start, e.start), b: ends(e), title: WHY[e.reason] || e.reason, sub: e.guard && e.home ? 'Guard was on' : e.home ? 'Somebody home' : 'Nobody home', door: e.reason === 'door', away: !e.home, running: !e.end, event: e }));
-  const list = [...shot, ...lanes.flatMap((l) => l.list.map(([a, b]) => ({ kind: 'motion', id: l.name + a, a, b, title: l.name, sub: 'Motion', room: l.name, away: inside(away, a + 1) }))),
+  const all = events.map((e) => ({ kind: e.reason === 'check' ? 'check' : 'photo', id: e.id, a: Math.max(start, e.start), b: ends(e), title: WHY[e.reason] || e.reason, sub: e.reason === 'check' ? 'Every 10 minutes' : e.guard && e.home ? 'Guard was on' : e.home ? 'Somebody home' : 'Nobody home', door: e.reason === 'door', away: !e.home, running: !e.end, event: e })), shot = all.filter((e) => e.kind === 'photo');
+  const list = [...all, ...lanes.flatMap((l) => l.list.map(([a, b]) => ({ kind: 'motion', id: l.name + a, a, b, title: l.name, sub: 'Motion', room: l.name, away: inside(away, a + 1) }))),
     ...sleep.map((s) => ({ kind: 'sleep', id: 's' + s.room + s.a, a: s.a, b: s.b, title: s.room + ' · asleep', sub: s.place || 'Asleep', room: s.room })),
-    // A door that opened while no photo was taken is told too
-    ...door.filter(([a]) => !shot.some((e) => a >= e.a - 5 && a <= e.b)).map(([a, b]) => ({ kind: 'door', id: 'd' + a, a, b, title: 'Entry door opened', sub: 'No photos', door: true, away: inside(away, a) }))];
+    // A door that opened while nothing was recorded is told too
+    ...door.filter(([a]) => !shot.some((e) => a >= e.a - 5 && a <= e.b)).map(([a, b]) => ({ kind: 'door', id: 'd' + a, a, b, title: 'Entry door opened', sub: 'Not recorded', door: true, away: inside(away, a) }))];
   return { start, end, lanes, sleep, away, door, cams, shot, list: list.filter((e) => e.b > start && e.a < end).sort((x, y) => y.a - x.a) };
 }
-export const FILTER = { all: () => true, photo: (e) => e.kind === 'photo', door: (e) => e.door, away: (e) => e.away };
+export const FILTER = { all: () => true, photo: (e) => !!e.event, door: (e) => e.door, away: (e) => e.away };
+// Movements without a picture stand together, so that the recordings are easy to find
+export function group(list) {
+  const out = []; for (const e of list) { const l = out[out.length - 1]; if (e.kind === 'motion' && l && l.few) l.few.push(e); else out.push(e.kind === 'motion' ? { few: [e] } : e); }
+  return out.map((g) => { if (!g.few) return g; const L = g.few; if (L.length < 3) return L; return { many: L, id: 'g' + L[L.length - 1].id, a: Math.min(...L.map((e) => e.a)), b: Math.max(...L.map((e) => e.b)), title: [...new Set(L.map((e) => e.title))].join(', ') }; }).flat();
+}

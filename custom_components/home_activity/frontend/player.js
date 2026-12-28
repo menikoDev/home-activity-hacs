@@ -1,0 +1,105 @@
+// Shows one event on one clock: video where there is some, photos everywhere else, every camera at the same moment.
+import { Reel } from './reel.js';
+import { join } from './mp4.js';
+import { clock, esc, hms } from './words.js';
+const SPEEDS = [1, 2, 4, 8];
+export class Player {
+  // names(camera), moved(milliseconds), ran(playing)
+  constructor($, files, hooks) {
+    this.$ = $; this.files = files; this.on = hooks; this.event = null; this.cam = ''; this.t = 0; this.speed = 1; this.turn = 0; this.zoom = null; this.v = $('.pic video');
+    const S = $('.scrub'), go = (e) => { const r = S.getBoundingClientRect(), [a, b] = this.range(); this.seek(a + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (b - a)); };
+    S.addEventListener('pointerdown', (e) => { if (!this.event) return; this.was = !!this.run; this.stop(); try { S.setPointerCapture(e.pointerId); } catch (x) { /* it was lifted already */ } this.drag = true; go(e); }); S.addEventListener('pointermove', (e) => { if (this.drag) go(e); });
+    for (const n of ['pointerup', 'pointercancel']) S.addEventListener(n, () => { if (this.drag) { this.drag = false; if (this.was) this.play(); } });
+    $('.cams').addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) this.use(b.dataset.c); }); this.magnify($('.pic'));
+  }
+  // --- what there is
+  set(event, spans = []) { const same = this.event && event && this.event.id === event.id; this.event = event; this.spans = spans; if (!same) { this.stop(); this.shut(); this.cam = ''; this.zoomOut(); this.t = this.range()[0]; } this.pick(); this.bar(); }
+  tracks() {
+    const e = this.event, k = e && `${e.id}|${e.photos.length}|${(e.video || []).length}`; if (k === this.key) return this.all; this.key = k; const m = this.all = new Map(); if (!e) return m;
+    const of = (c) => m.get(c) || m.set(c, { photos: [], video: [] }).get(c); for (const x of e.photos) of(x[1]).photos.push(x); for (const x of e.video || []) of(x[1]).video.push(x); return m;
+  }
+  pick() { const T = this.tracks(); if (!T.has(this.cam)) this.cam = [...T].sort((a, b) => b[1].video.length - a[1].video.length || b[1].photos.length - a[1].photos.length).map((x) => x[0])[0] || ''; }
+  get track() { return this.tracks().get(this.cam) || { photos: [], video: [] }; }
+  get films() { return this.bad === this.cam ? [] : this.track.video; }
+  range() { const L = [...this.tracks().values()], a = Math.min(...L.flatMap((x) => [...x.photos.slice(0, 1), ...x.video.slice(0, 1)].map((p) => p[0]))), b = Math.max(...L.flatMap((x) => [...x.photos.slice(-1).map((p) => p[0]), ...x.video.slice(-1).map((p) => p[0] + p[2])])); return a <= b ? [a, Math.max(b, a + 1000)] : [0, 1]; }
+  film(t) { return this.films.find((p) => t >= p[0] && t < p[0] + p[2]); }
+  near(list, t) { let best = null; for (const x of list) { if (x[0] <= t || !best) best = x; else break; } return best; }
+  // The next moment after t at which there is something to see
+  next(t) { const p = this.track.photos.find((x) => x[0] > t), v = this.films.find((x) => x[0] > t); return Math.min(p ? p[0] : Infinity, v ? v[0] : Infinity); }
+
+  // --- one moment
+  seek(t) { const [a, b] = this.range(); this.t = Math.max(a, Math.min(b, t)); return this.show(); }
+  use(cam) { const play = !!this.run; this.stop(); this.shut(); this.cam = cam; this.bar(); return this.show().then(() => { if (play) this.play(); }); }
+  say(text) { this.$('.none').textContent = text; this.$('.none').hidden = !text; if (text) { this.v.hidden = true; this.$('.pic img').hidden = true; this.$('.stamp').textContent = ''; } }
+  async show() {
+    const turn = ++this.turn, e = this.event, img = () => this.$('.pic img'); if (!e) return; this.told();
+    const film = this.film(this.t);
+    if (film) {
+      try {
+        if (!this.reel) { const r = this.reel = new Reel(this.v, (x) => this.files.piece(e, x), () => this.films.length ? this.films : this.track.video); r.speed = this.speed; r.opened = r.open(); }
+        const r = this.reel; await r.opened; if (turn !== this.turn || r !== this.reel) return; await r.seek(this.t); if (turn !== this.turn) return;
+        this.say(''); this.v.hidden = false; img().hidden = true; this.stamp(this.t, 'video'); return;
+      } catch (x) { if (turn !== this.turn) return; if (x.message === 'codec') { this.bad = this.cam; this.shut(); } else if (!this.track.photos.length) return this.say(this.why(x)); }
+    }
+    const p = this.near(this.track.photos, this.t); if (!p) return this.say(this.bad === this.cam ? 'This browser cannot play the video of this camera. You can still save it' : 'Nothing was taken here');
+    try {
+      const url = await this.files.photo(e, p); if (turn !== this.turn) return; const old = img();
+      // The next photo is made ready first and then takes the place of the old one, so nothing blinks
+      if (old.src !== url) { const n = new Image(); n.src = url; await n.decode().catch(() => {}); if (turn !== this.turn) return; old.replaceWith(n); }
+      this.say(''); this.v.hidden = true; img().hidden = false; img().alt = `${this.on.names(this.cam)}, ${hms(p[0] / 1000)}`; this.stamp(p[0], this.bad === this.cam && film ? 'photo, this browser cannot play the video' : 'photo');
+      const i = this.track.photos.indexOf(p); for (const x of this.track.photos.slice(i + 1, i + 4)) this.files.photo(e, x).catch(() => {});
+    } catch (x) { if (turn === this.turn) this.say(this.why(x)); }
+  }
+  why(x) { return x.message === 'other key' ? 'This was made with another key' : x.name === 'OperationError' ? 'This file is damaged' : x.message || 'Could not load it'; }
+  stamp(t, kind) { this.$('.stamp').textContent = `${this.on.names(this.cam)} · ${hms(t / 1000)} · ${kind}`; }
+  shut() { if (this.reel) { this.reel.close(); this.reel = null; } }
+  close() { this.stop(); this.turn++; this.shut(); this.event = null; this.key = null; this.all = new Map(); }
+
+  // --- time goes on
+  stop() { const was = this.run; this.run = 0; if (was) { this.v.pause(); this.on.ran(false); } }
+  fast() { this.speed = SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length]; this.v.playbackRate = this.speed; if (this.reel) this.reel.speed = this.speed; return this.speed; }
+  async play() {
+    if (!this.event) return; const me = this.run = Date.now() + Math.random(), wait = (ms) => new Promise((r) => setTimeout(r, ms)), mine = () => this.run === me && this.v.isConnected; this.on.ran(true);
+    const [a, b] = this.range(); if (this.next(this.t) === Infinity && !(this.film(this.t) && this.t < b - 300)) this.t = a;
+    while (mine()) {
+      const at = Date.now(); await this.show(); if (!mine()) return;
+      if (!this.v.hidden && this.reel) {
+        this.v.playbackRate = this.speed; await this.v.play().catch(() => {}); let still = 0, last = -1;
+        // The video leads. A hole in it, or its end, gives the lead back
+        while (mine() && !this.v.hidden) { await wait(80); if (!mine() || !this.reel) return; const t = this.reel.now; still = t === last ? still + 80 : 0; last = t; this.t = t; if (!this.film(t + 40 * this.speed) || this.v.ended) break; if (still > 12000) { this.stop(); return this.say('The video does not load'); } this.told(); }
+        if (!mine()) return; this.v.pause(); const f = this.film(this.t), n = this.next(f ? f[0] + f[2] - 1 : this.t); if (n === Infinity) return this.stop(); this.t = n; continue;
+      }
+      const n = this.next(this.t); await wait(Math.max(30, 450 / this.speed - (Date.now() - at))); if (!mine()) return; if (n === Infinity) return this.stop(); this.t = n;
+    }
+  }
+  told() {
+    const [a, b] = this.range(), k = (this.t - a) / (b - a); this.$('.head').style.left = (k * 100).toFixed(2) + '%'; this.$('.cnt').textContent = `${clock((this.t - a) / 1000)} / ${clock((b - a) / 1000)}`;
+    const s = this.$('.scrub'); s.setAttribute('aria-valuemax', Math.round((b - a) / 1000)); s.setAttribute('aria-valuenow', Math.round((this.t - a) / 1000)); s.setAttribute('aria-valuetext', hms(this.t / 1000)); this.on.moved(this.t); this.tiles();
+  }
+  // The bar: video, photos, and when the door was open
+  bar() {
+    const [a, b] = this.range(), w = (x) => ((x - a) / (b - a) * 100).toFixed(2), T = this.track, join1 = T.video.reduce((o, [m, , n]) => { const l = o[o.length - 1]; if (l && m - l[1] < 1500) l[1] = m + n; else o.push([m, m + n]); return o; }, []), clip = (x) => Math.max(a, Math.min(b, x));
+    this.$('.marks').innerHTML = join1.map(([x, y]) => `<i class="mv" style="left:${w(x)}%;width:${w(a + y - x)}%"></i>`).join('') + T.photos.map((p) => `<i class="mp" style="left:${w(p[0])}%"></i>`).join('') + this.spans.map(([x, y]) => [clip(x * 1000), clip(y * 1000)]).filter(([x, y]) => y > x).map(([x, y]) => `<i class="md" style="left:${w(x)}%;width:${w(a + y - x)}%"></i>`).join('');
+    this.$('.ends').innerHTML = this.event ? `<span>${hms(a / 1000)}</span><span>${hms(b / 1000)}</span>` : '';
+    const C = this.$('.cams'), M = this.tracks(); C.hidden = M.size < 2; const html = M.size < 2 ? '' : [...M].map(([c, x]) => `<button type="button" data-c="${esc(c)}" aria-pressed="${c === this.cam}"><img alt="" hidden><b>${esc(this.on.names(c))}</b><small>${[x.video.length ? 'video' : '', x.photos.length ? 'photos' : ''].filter(Boolean).join(' + ')}</small></button>`).join(''); if (C.was !== html) { C.was = html; C.innerHTML = html; }
+  }
+  // The other cameras at this moment, small
+  tiles() {
+    const M = this.tracks(); if (M.size < 2) return; for (const b of this.$('.cams').children) { const p = this.near((M.get(b.dataset.c) || { photos: [] }).photos, this.t), i = b.querySelector('img'), e = this.event; if (!p || i.at === p[0]) continue; if (this.run && this.speed > 2 && Date.now() - (i.on || 0) < 700) continue; i.at = p[0]; i.on = Date.now(); this.files.photo(e, p).then((u) => { if (i.at === p[0]) { i.src = u; i.hidden = false; } }, () => {}); }
+  }
+  // --- look closer: two taps, then move the picture
+  zoomOut() { this.zoom = null; const p = this.$('.pic'); p.classList.remove('big'); p.style.removeProperty('--z'); }
+  magnify(p) {
+    const put = () => p.style.setProperty('--z', `translate(${this.zoom.x}px,${this.zoom.y}px) scale(${this.zoom.k})`), lim = () => { const w = p.clientWidth, h = p.clientHeight, z = this.zoom; z.x = Math.min(0, Math.max(w - w * z.k, z.x)); z.y = Math.min(0, Math.max(h - h * z.k, z.y)); }; let from = null, tap = null;
+    const big = (e) => { if (this.zoom) return this.zoomOut(); const r = p.getBoundingClientRect(), k = 3; this.zoom = { k, x: -(e.clientX - r.left) * (k - 1), y: -(e.clientY - r.top) * (k - 1) }; lim(); p.classList.add('big'); put(); };
+    p.addEventListener('pointerdown', (e) => { from = { x: e.clientX, y: e.clientY, z: this.zoom && { ...this.zoom }, far: 0 }; if (this.zoom) try { p.setPointerCapture(e.pointerId); } catch (x) { /* it was lifted already */ } });
+    p.addEventListener('pointermove', (e) => { if (!from) return; from.far = Math.max(from.far, Math.hypot(e.clientX - from.x, e.clientY - from.y)); if (from.z && this.zoom) { this.zoom.x = from.z.x + e.clientX - from.x; this.zoom.y = from.z.y + e.clientY - from.y; lim(); put(); } });
+    p.addEventListener('pointercancel', () => { from = null; }); p.addEventListener('pointerup', (e) => { const f = from; from = null; if (!f || f.far > 8 || !this.event || !this.$('.none').hidden) return; if (tap) { clearTimeout(tap); tap = null; big(e); } else tap = setTimeout(() => { tap = null; if (this.run) this.stop(); else this.play(); }, 260); });
+  }
+  // --- take it along
+  async save(movie) {
+    const e = this.event, T = this.track, d = new Date(movie ? T.video[0][0] : this.t), n = (x) => String(x).padStart(2, '0'), name = `home-${d.getFullYear()}-${n(d.getMonth() + 1)}-${n(d.getDate())}-${n(d.getHours())}${n(d.getMinutes())}${n(d.getSeconds())}-${this.on.names(this.cam).toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
+    let blob; if (movie) { const L = []; for (const x of T.video) L.push([x[0], await this.files.piece(e, x)]); blob = join(L); } else if (!this.v.hidden) { const c = document.createElement('canvas'); c.width = this.v.videoWidth; c.height = this.v.videoHeight; c.getContext('2d').drawImage(this.v, 0, 0); blob = await new Promise((r) => c.toBlob(r, 'image/jpeg', .92)); } else blob = await (await fetch(this.$('.pic img').src)).blob();
+    return new File([blob], name + (movie ? '.mp4' : '.jpg'), { type: blob.type });
+  }
+}
