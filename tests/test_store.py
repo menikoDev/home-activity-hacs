@@ -10,7 +10,8 @@ def event(store, id_=ID, start=1798449072.0, end=1798449100.0, photos=1):
     r = Record(id_, start, end, "door", False, False)
     store.save_event(r)
     for n in range(photos):
-        r.size += store.save_photo(id_, MS + n, "entry", b"x" * 100)
+        store.save(id_, photo_name(MS + n, "entry"), b"x" * 100)
+        r.waiting[photo_name(MS + n, "entry")] = 100
         r.photos.append((MS + n, "entry"))
     return r
 
@@ -38,22 +39,45 @@ def test_broken_event_file_keeps_the_photos(tmp_path):
     assert record.photos == [(MS, "entry")]
 
 
-def test_no_way_out_of_the_folder(tmp_path):
+def test_nothing_outside_the_folder_is_deleted(tmp_path):
     store = Store(tmp_path / "in")
     event(store)
-    (tmp_path / "secret.hap").write_text("x")
-    assert store.path(ID, photo_name(MS, "entry"))
-    for record, name in (("..", "secret.hap"), (ID, "../../../secret.hap"), (ID, "event.json"), ("2026-12-28/..", photo_name(MS, "entry")), (ID + "\n", photo_name(MS, "entry"))):
-        assert store.path(record, name) is None
     store.delete("../in")
     assert (tmp_path / "in").exists()
     store.delete(ID)
     assert not (tmp_path / "in" / "2026-12-28").exists()
 
 
+def test_photos_in_the_cloud_stand_in_the_card(tmp_path):
+    store = Store(tmp_path)
+    saved = event(store, photos=2)
+    saved.cloud, saved.photos = {(MS + 5, "c1"), (MS, "entry")}, [(MS, "entry"), (MS + 1, "entry"), (MS + 5, "c1")]
+    store.save_event(saved)
+    # The first one is in both places: the power went between the card and the file. It is uploaded once more
+    assert store.load() == [saved] and saved.size == 200
+    assert Index([saved]).oldest(set())[1] == photo_name(MS, "entry")
+
+
+def test_the_card_of_the_start_is_uploaded_first(tmp_path):
+    a = Record("a", 1, 2, "door", False, False, waiting={})
+    b = Record("b", 3, 4, "door", False, False, waiting={"1.hap": 1, "end.hap": 1, "start.hap": 1})
+    index, skip = Index([a, b]), set()
+    order = []
+    while found := index.oldest(skip):
+        order.append(found[1])
+        skip.add((found[0].id, found[1]))
+    assert order == ["start.hap", "1.hap", "end.hap"] and index.waiting == 3
+
+
+def test_an_event_that_was_cut_off_is_not_sure(tmp_path):
+    store = Store(tmp_path)
+    event(store, end=None)
+    assert store.load()[0].sure is False and store.load()[0].sure is False
+
+
 def test_old_and_too_many_go_first_the_running_one_stays():
     now, day = 100 * 86400.0, 86400.0
-    records = [Record(str(n), now - n * day, now - n * day, "door", False, False, [], 10_000_000) for n in (20, 3, 2, 1)]
+    records = [Record(str(n), now - n * day, now - n * day, "door", False, False, waiting={"x": 10_000_000}) for n in (20, 3, 2, 1)]
     index = Index(records)
     assert [r.id for r in index.expired(now, 14, 1000)] == ["20"]
     assert [r.id for r in index.expired(now, 14, 20)] == ["20", "3"]

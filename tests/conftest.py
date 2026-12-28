@@ -9,7 +9,7 @@ FOLDER = os.path.join(ROOT, "custom_components", "home_activity")
 pkg = types.ModuleType("activity")
 pkg.__path__ = [FOLDER]
 sys.modules["activity"] = pkg
-for name in ("rules", "session", "crypto", "store", "index"):
+for name in ("rules", "session", "crypto", "store", "index", "cloud"):
     spec = importlib.util.spec_from_file_location(f"activity.{name}", os.path.join(FOLDER, f"{name}.py"))
     module = importlib.util.module_from_spec(spec)
     sys.modules[f"activity.{name}"] = module

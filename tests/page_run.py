@@ -20,7 +20,7 @@ CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacO
 BAD = []
 NOW = dt.datetime.now().astimezone().replace(hour=21, minute=10, second=0, microsecond=0)
 DAY0 = NOW.replace(hour=0, minute=0)
-state = {"public": None, "photos": {}, "set": [], "calls": [], "broken": False, "empty": False}
+state = {"public": None, "photos": {}, "set": [], "calls": [], "broken": False, "empty": False, "cloud": None}
 
 
 def check(name, got, want=True):
@@ -44,7 +44,7 @@ EVENTS = [("613-a", 613, 616, "door", True, 24, "entry"), ("668-b", 668, 670, "m
 
 def info():
     room = lambda e, r: {"entity": e, "room": r}
-    return {"key": key_id(state["public"]).hex() if state["public"] else None, "enabled": True, "guard": False, "recording": None, "disk_full": False, "days": 14, "size": 412_000_000, "first": ts(0, -9),
+    return {"key": key_id(state["public"]).hex() if state["public"] else None, "enabled": True, "guard": False, "recording": None, "entities": {**{k: f"switch.general_home_activity_{k}" for k in ("photos", "guard", "record")}, **{k: f"binary_sensor.general_home_activity_{k}" for k in ("recording", "watching")}}, "disk_full": False, "cloud": state["cloud"], "days": 14, "size": 412_000_000, "first": ts(0, -9),
             "home": "input_boolean.home", "door": "binary_sensor.door",
             "cameras": [{"entity": "camera.entry", "id": "entry", "name": "Entry", "closed": None, "failing": False}, {"entity": "camera.up", "id": "up", "name": "Upstairs", "closed": "binary_sensor.up_closed", "failing": False}],
             "motion": [room("binary_sensor.living", "Living Room"), room("binary_sensor.desk", "Work Station"), room("binary_sensor.kitchen", "Kitchen"), room("binary_sensor.bathroom", "Bathroom"), room("binary_sensor.entry", "Entry"), room("binary_sensor.bedroom", "Bedroom")],
@@ -128,7 +128,7 @@ for(const k of ['door','cat','up'])for(let i=0;i<10;i++){const im=new Image();im
 """
 PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>html,body{margin:0;min-height:100%%}</style></head><body><script>
 const T0=Date.now();const RealDate=Date;const NOW=%d;window.Date=class extends RealDate{constructor(...a){super(...(a.length?a:[NOW+RealDate.now()-T0]))}static now(){return NOW+RealDate.now()-T0}};
-const st=(s,a)=>({state:s,attributes:a||{}});window.hassStates={'input_boolean.home':st('on'),'switch.home_activity_photos':st('on'),'switch.home_activity_guard':st('off'),'switch.home_activity_record':st('off'),'binary_sensor.home_activity_recording':st('off'),'binary_sensor.home_activity_watching':st('off',{failing:[]})};
+const st=(s,a)=>({state:s,attributes:a||{}});window.hassStates={'input_boolean.home':st('on'),'switch.general_home_activity_photos':st('on'),'switch.general_home_activity_guard':st('off'),'switch.general_home_activity_record':st('off'),'binary_sensor.general_home_activity_recording':st('off'),'binary_sensor.general_home_activity_watching':st('off',{failing:[]})};
 window.make=(admin,extra)=>({user:{is_admin:admin},states:{...hassStates,...extra},callWS:async(m)=>{const r=await fetch('/ws',{method:'POST',body:JSON.stringify(m)});const j=await r.json();if(!r.ok)throw j;return j},fetchWithAuth:(u)=>fetch(u),callService:async(d,s,x)=>{await fetch('/call',{method:'POST',body:JSON.stringify([d,s,x])})}});
 </script><script type="module">import '/page/page.js';const p=document.createElement('home-activity-page');p.narrow=innerWidth<800;p.hass=make(!location.search.includes('plain'));document.body.append(p);window.p=p;window.q=(s)=>p.shadowRoot.querySelector(s);window.txt=(s)=>(q(s)||{}).textContent;</script></body></html>"""
 
@@ -222,8 +222,8 @@ async def main():
                     if f == "photo": check("filter photos", await run("return txt('.lh')"), "6 events")
                     if f == "door": check("filter doors", await run("return txt('.lh')"), "5 events")
                 await run("q('[data-f=all]').click();const r=q('.lanes').getBoundingClientRect();q('.lanes').dispatchEvent(new MouseEvent('click',{clientX:r.left+p.scale.x(%f)}))" % ts(669)); check("a click on the day opens the event", await run("return p.cur.id"), "668-b")
-                await run("q('[data-s=record]').click();q('[data-s=guard]').click()"); await asyncio.sleep(.3); check("buttons", [c[2]["entity_id"] for c in state["calls"]], ["switch.home_activity_record", "switch.home_activity_guard"])
-                await run("p.hass=make(true,{'switch.home_activity_record':{state:'on',attributes:{}},'binary_sensor.home_activity_watching':{state:'on',attributes:{failing:['camera.entry']}}})"); check("state", await run("return txt('.state')"), "All open cameras take photos now · no photo from Entry"); await run("p.hass=make(true)")
+                await run("q('[data-s=record]').click();q('[data-s=guard]').click()"); await asyncio.sleep(.3); check("buttons", [c[2]["entity_id"] for c in state["calls"]], ["switch.general_home_activity_record", "switch.general_home_activity_guard"])
+                await run("p.hass=make(true,{'switch.general_home_activity_record':{state:'on',attributes:{}},'binary_sensor.general_home_activity_watching':{state:'on',attributes:{failing:['camera.entry']}}})"); check("state", await run("return txt('.state')"), "All open cameras take photos now · no photo from Entry"); await run("p.hass=make(true)")
                 await run("q('.prev').click()"); await until("txt('.list').includes('Nothing here')", "an empty day"); await shot("empty", 1440, 1000); await run("q('.next').click()"); await until("p.day&&p.day.list.length>5", "back to today")
                 # Reload: still open. Lock: gone. The same key again, a wrong one, a damaged one
                 await go("/"); await until("q('.pic img')", "still open after a reload"); await run("q('.lk').click()"); await until("txt('.pic').includes('locked')", "locked"); check("the key is gone from the browser", await run("return (await (await import('/page/keys.js')).saved())===undefined"))
@@ -231,6 +231,10 @@ async def main():
                 await run("q('.keybox textarea').value='home-activity-1.abc.def';q('[data-k=paste]').click()"); await until("txt('.bad').includes('not complete')", "damaged key"); await run("const k=await (await import('/page/keys.js')).create();q('.keybox textarea').value=k.text;q('[data-k=paste]').click()"); await until("txt('.bad').includes('another key')", "wrong key")
                 await run("q('[data-k=skip]').click()"); await until("txt('.pic').includes('photos, locked')||txt('.pic').includes('No photos')", "goes on without photos")
                 await size(390, 844); await go("/"); await shot("phone_locked", 390, 844); await run(f"q('.keybox textarea').value='  '+{json.dumps(text)}.replace('.','.\\n')+' ';q('[data-k=paste]').click()"); await until("q('.pic img')", "a key with line breaks opens"); await run("p.pick(p.day.list.find((e)=>e.id==='741-c'))"); await run("q('.pos').value=9;q('.pos').dispatchEvent(new Event('input'))"); await asyncio.sleep(.6); await shot("phone", 390, 844, True)
+                await go("/"); check("foot without a cloud", await run("return txt('.foot')"), "Photos are kept for 14 days and take 412 MB now")
+                for n, want in ((0, "all of them are in the cloud"), (1, "1 file waits here for the cloud"), (7, "7 files wait here for the cloud")):
+                    state["cloud"] = {"fine": not n, "waiting": n}; await go("/"); await until("txt('.foot').length>9", "foot"); check("foot", await run("return txt('.foot')"), "Photos are kept for 14 days · " + want)
+                state["cloud"] = None
                 # The key is lost: a new one. The old photo stays closed, a new one opens
                 await size(1440, 1000); await go("/"); await run("q('.lk').click()"); await until("q('.pic').textContent.includes('locked')", "locked again"); await go("/?plain"); check("no admin: cannot replace the key", await run("return !q('[data-k=lost]')&&!!q('[data-k=paste]')"))
                 await go("/"); await run("q('[data-k=lost]').click()"); await shot("key_lost", 1440, 1000); n = len(state["set"]); check("only a question so far", n, 1); await run("q('[data-k=back]').click()"); check("back", await run("return txt('.keybox h2')"), "Photos are locked")
