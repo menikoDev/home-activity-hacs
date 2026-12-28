@@ -17,6 +17,8 @@ A photo every 5 seconds for the first 5 minutes of an event, then every 30 secon
 
 **Which sensor for which camera.** In the settings, second step: choose the motion sensors of every camera. Another sensor then does not switch it on. The entry door always does. A camera without a list listens to all of them.
 
+**Cameras.** Above the recordings every camera has its own switch: the privacy switch of its lens, or the switch of its power, chosen in the settings under "Switches of cameras" and named like the camera. On means only that the camera can see; whether it records is a matter of the rules above. **Live** opens a window with the live picture. It never wakes a camera that is off, and it records nothing.
+
 ## The key
 
 The page makes a pair of keys in your browser. Home Assistant gets only the public one: it can lock photos, but not open them. The private key is shown once, for your password manager. Without it nobody can open the photos, and nobody can restore it.

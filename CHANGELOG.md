@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.5.0] - 2026-12-28
+
+### Added
+
+- Every camera can be switched on and off alone, above the recordings: by the privacy switch of its lens or by the switch of its power. The page finds the switch itself. A camera without one says "always on".
+- A window with the live picture of a camera, for all cameras whose stream Home Assistant can show. It floats over other windows if the browser can do that. Opening it never wakes a camera that is off, and it records nothing.
+
+### Changed
+
+- The button Cameras is named Allow recording now, because that is what it switches.
+
+### Fixed
+
+- The action `home_activity.report` stopped with an error when another integration had a repair notice whose severity is plain text.
+- At high speed the video could stop shortly before a gap and say that it does not load.
+- Recordings that share one picture on the timeline are drawn as long as the longest of them, not as the last one.
+
 ## [0.4.0] - 2026-12-28
 
 ### Added
