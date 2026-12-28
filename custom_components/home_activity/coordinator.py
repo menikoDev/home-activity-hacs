@@ -19,7 +19,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_send
 from homeassistant.helpers.event import async_track_state_change_event, async_track_time_interval
 from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store as Settings
-from homeassistant.util import dt as dt_util
+from homeassistant.util import dt as dt_util, slugify
 
 from . import rules
 from .const import (
@@ -473,7 +473,7 @@ class Coordinator:
     # --- for the page
 
     def _room(self, entity_id: str) -> str:
-        """The area of the entity or its device. Without one, an area whose name begins the entity ID."""
+        """The area of the entity or its device. Without one, an area whose ID or name begins the entity ID: a renamed area keeps its old ID."""
         areas = ar.async_get(self.hass)
         entry = er.async_get(self.hass).async_get(entity_id)
         area_id = entry.area_id if entry else None
@@ -483,8 +483,8 @@ class Coordinator:
         if area_id and (area := areas.async_get_area(area_id)):
             return area.name
         name = entity_id.split(".", 1)[1]
-        for area in sorted(areas.async_list_areas(), key=lambda item: -len(item.id)):
-            if name.startswith(area.id + "_"):
+        for area in sorted(areas.async_list_areas(), key=lambda item: -len(item.name)):
+            if name.startswith((area.id + "_", slugify(area.name) + "_")):
                 return area.name
         return self._name(entity_id)
 
