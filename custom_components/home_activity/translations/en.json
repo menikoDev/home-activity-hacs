@@ -19,8 +19,8 @@
         },
         "data_description": {
           "someone_home": "On while somebody is home. Not known counts as nobody home.",
-          "entry_camera": "Takes photos when the door opens, also with people at home.",
-          "away_cameras": "Take photos only while nobody is home, the guard is on, or Record is pressed.",
+          "entry_camera": "Takes photos and video when the door opens, also with people at home.",
+          "away_cameras": "Look only while nobody is home, the guard is on, or Record is pressed. A camera without a stream gives photos only.",
           "lens_closed": "On while the lens of a camera on the same device is covered. That camera is not asked then.",
           "motion": "One for each room. While nobody is home, any of them starts photos.",
           "asleep": "Only for the page.",
@@ -75,14 +75,18 @@
         },
         "data_description": {
           "someone_home": "On while somebody is home. Not known counts as nobody home.",
-          "entry_camera": "Takes photos when the door opens, also with people at home.",
-          "away_cameras": "Take photos only while nobody is home, the guard is on, or Record is pressed.",
+          "entry_camera": "Takes photos and video when the door opens, also with people at home.",
+          "away_cameras": "Look only while nobody is home, the guard is on, or Record is pressed. A camera without a stream gives photos only.",
           "lens_closed": "On while the lens of a camera on the same device is covered. That camera is not asked then.",
           "motion": "One for each room. While nobody is home, any of them starts photos.",
           "asleep": "Only for the page.",
           "watched": "Switches of cameras that cannot give photos. The page shows when they were on.",
           "max_size_mb": "On this disk. When it is full, the oldest photos go first. With a cloud this is the limit for photos that wait: they are never deleted, new ones stop."
         }
+      },
+      "zones": {
+        "title": "Sensors and video of every camera",
+        "description": "Movement at one of these sensors starts only this camera. Leave a camera empty and it reacts to every motion sensor. The entry door and the button \"Record now\" always start all cameras that may look.\n\n\"Video of\" is only for a camera that gives photos but no video, for example one added over Matter. Add its RTSP stream to Home Assistant as a Generic Camera and choose that here. Photos and the closed lens stay as they are. Empty: the video of the camera itself."
       }
     }
   },
@@ -137,6 +141,38 @@
     "cloud_denied": {
       "title": "Home Activity: the cloud refuses the keys",
       "description": "Photos stay on this disk for now. Open Settings, Devices & services, Home Activity, Reconfigure and check the keys and the bucket."
+    },
+    "cloud_full": {
+      "title": "Home Activity: no more video, the cloud is almost full",
+      "description": "9 GB are used, 10 GB are free of charge. Photos go on. Video starts again when old recordings are gone. Fewer days need less space."
+    }
+  },
+  "services": {
+    "report": {
+      "name": "Report",
+      "description": "Tells in numbers what happened during the last watch, or between two times: movements, doors, recordings, sensors that were silent, and problems.",
+      "fields": {
+        "start": {
+          "name": "Start",
+          "description": "Empty: the beginning of the last watch."
+        },
+        "end": {
+          "name": "End",
+          "description": "Empty: the end of the last watch, or now."
+        },
+        "openings": {
+          "name": "Doors and windows",
+          "description": "Told when they were opened. The entry door is always there."
+        },
+        "entities": {
+          "name": "Also check",
+          "description": "Entities that must not be silent, for example leak sensors. The motion sensors and cameras of Home Activity are always checked."
+        },
+        "connections": {
+          "name": "Connections",
+          "description": "Binary sensors that are on while a connection works, for example the internet. Off is told as an outage."
+        }
+      }
     }
   }
 }
