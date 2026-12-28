@@ -222,6 +222,13 @@ class Coordinator:
     def failing(self) -> list[str]:
         return [camera for camera in self._cameras if self._sources[camera].failing]
 
+    def _rooms(self, camera: str) -> list[str]:
+        """The rooms whose motion belongs to this camera: those of its sensors, without a list the room it stands in."""
+        motion = self.options[CONF_MOTION]
+        if known := [self._room(entity) for entity in self._zones.get(camera, []) if entity in motion]:
+            return list(dict.fromkeys(known))
+        return [room] if (room := self._room(camera)) in {self._room(entity) for entity in motion} else []
+
     def near(self, camera: str) -> bool:
         """Does one of the motion sensors of this camera see somebody? Without a list of its own: any of them."""
         known = [entity for entity in self._zones.get(camera, []) if entity in self.options[CONF_MOTION]]
@@ -710,7 +717,7 @@ class Coordinator:
             "first": self.index.records[0].start if self.index.records else None,
             "home": self.options[CONF_HOME], "door": self.options.get(CONF_DOOR),
             "cameras": [
-                {"entity": camera, "id": self.numbers[camera], "old": camera.split(".", 1)[1], "name": self._camera_name(camera),
+                {"entity": camera, "id": self.numbers[camera], "old": camera.split(".", 1)[1], "name": self._camera_name(camera), "rooms": self._rooms(camera),
                  "closed": self._lens(camera), "power": power.get(camera), "switch": self._switch(camera, power), "live": (self.options.get(CONF_STREAMS) or {}).get(camera) or camera, "failing": self._sources[camera].failing, "video": self._videos[camera].has, "no_video": self._videos[camera].failing} for camera in self._cameras
             ],
             "motion": [{"entity": entity, "room": self._room(entity)} for entity in self.options[CONF_MOTION]],
