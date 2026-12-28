@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.10.1] - 2026-12-28
+
+### Changed
+
+- The page takes the whole width of the window. On a large screen the picture is as large as the window is high, the cameras and the list get the rest, and the day goes from edge to edge.
+
 ## [0.10.0] - 2026-12-28
 
 ### Added

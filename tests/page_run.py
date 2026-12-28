@@ -281,10 +281,13 @@ async def main():
                     tl = "const s=p.scale;"
                     fit = "const c=q('.ctl').getBoundingClientRect(),b=[...q('.ctl').children].filter((x)=>x.offsetWidth).map((x)=>x.getBoundingClientRect());return b.every((x)=>x.left>=c.left-1&&x.right<=c.right+1)&&b.every((x,i)=>b.every((y,j)=>i>=j||x.right<=y.left+1||y.right<=x.left+1||x.bottom<=y.top+1||y.bottom<=x.top+1))&&!q('.mode').hidden"
                     tight = []
-                    for w in (360, 390, 640, 660, 760, 900, 1040, 1060, 1200, 1280, 1366, 1440, 1700):
+                    for w in (360, 390, 640, 660, 760, 900, 1040, 1060, 1200, 1280, 1366, 1440, 1499, 1500, 1700, 2560, 3440):
                         await size(w, 900); await asyncio.sleep(.1)
                         if not await run(fit): tight.append(w)
                     check("the buttons below the picture never cover anything", tight, [])
+                    for w, h in ((1920, 1000), (2560, 1300), (3440, 1300)):
+                        await size(w, h); await asyncio.sleep(.5); check(f"{w}: the whole width, the picture and its buttons fit the window", await run("const g=(s)=>q(s).getBoundingClientRect(),o=[...p.shadowRoot.querySelectorAll('.cams button,.plan div,.keep .btn')].map((n)=>n.getBoundingClientRect()),n=g('.now');return [Math.round(g('.r').width)===innerWidth,Math.round(g('.lanes').right)>innerWidth-50,g('.pic').width/g('.pic').height>1.7&&g('.pic').width/g('.pic').height<1.85,g('.ctl').bottom<=innerHeight,g('.pic').width>innerWidth*.4,o.every((b)=>b.right<=n.right&&b.width>=120)]"), [True] * 6); await shot(f"wide_{w}", w, h)
+                    await size(1440, 900)
                     await size(1200, 900); await shot("tight", 1200, 900)
                     await size(1440, 1000)
                     check("a track for every camera", await run(tl + "return s.tracks.map((c)=>[c.name,c.clips.length>0])"), [["Entry", True], ["Upstairs", True], ["Wyze Camera", False]]); check("clips stay in and never cover each other", await run(tl + "return s.tracks.every((c)=>c.clips.every((g,i)=>g.left>=s.l-.1&&g.left+g.width<=s.W&&(!i||g.left>=c.clips[i-1].left+c.clips[i-1].width)))")); await until("p.shadowRoot.querySelectorAll('.clip img').length>5", "pictures on the clips")
