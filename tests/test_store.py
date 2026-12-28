@@ -108,3 +108,14 @@ def test_pieces_that_come_in_another_order_stand_in_order():
         r.add(video_name(ms, "c1", 2000))
         r.add(photo_name(ms, "c1"))
     assert [v[0] for v in r.video] == [p[0] for p in r.photos] == [MS, MS + 2000, MS + 4000]
+
+
+def test_two_cameras_save_the_same_event_at_once(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+
+    store = Store(tmp_path)
+    record = Record("2026-12-28/094311-abcd", 1.0, None, "motion", True, True)
+    with ThreadPoolExecutor(8) as pool:
+        for job in [pool.submit(store.save_event, record) for _ in range(400)]:
+            job.result()
+    assert [file.name for file in (tmp_path / record.id).iterdir()] == ["event.json"]
