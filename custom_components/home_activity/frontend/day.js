@@ -25,6 +25,8 @@ export function build(info, history, events, start, end) {
   for (const m of info.motion) room(m.room).push(...H(m.entity));
   for (const s of info.asleep) { room(s.room); for (const [a, b, at] of join(H(s.entity), 300)) sleep.push({ room: s.room, a, b, place: place(at) }); }
   const lanes = [...rooms].map(([name, list]) => ({ name, list: join(list.sort((x, y) => x[0] - y[0]), 120) }));
+  // The same with short pauses only: where to look at this second
+  const moves = new Map([...rooms].map(([name, list]) => [name, join(list, 10)]));
   // Where nothing is known, people may be home or not: the day shows only what was surely "away"
   const away = H(info.home, (s) => s === 'off'), door = info.door ? H(info.door) : [], ends = (e) => Math.min(end, e.end || Date.now() / 1000);
   const cams = [...info.cameras.map((c) => ({ id: c.id, name: c.name, rooms: c.rooms || [], list: join(H(c.closed || c.power || c.entity, c.closed ? (s) => s === 'off' : c.power ? on : (s) => !['unavailable', 'unknown'].includes(s)), 5) })), ...info.watched.map((c) => ({ id: '', name: c.name, list: join(H(c.entity), 5) }))];
@@ -33,7 +35,7 @@ export function build(info, history, events, start, end) {
     ...sleep.map((s) => ({ kind: 'sleep', id: 's' + s.room + s.a, a: s.a, b: s.b, title: s.room + ' · asleep', sub: s.place || 'Asleep', room: s.room })),
     // A door that opened while nothing was recorded is told too
     ...door.filter(([a]) => !shot.some((e) => a >= e.a - 5 && a <= e.b)).map(([a, b]) => ({ kind: 'door', id: 'd' + a, a, b, title: 'Entry door opened', sub: 'Not recorded', door: true, away: inside(away, a) }))];
-  return { start, end, lanes, sleep, away, door, cams, shot, list: list.filter((e) => e.b > start && e.a < end).sort((x, y) => y.a - x.a) };
+  return { start, end, lanes, moves, sleep, away, door, cams, shot, list: list.filter((e) => e.b > start && e.a < end).sort((x, y) => y.a - x.a) };
 }
 export const FILTER = { all: () => true, photo: (e) => !!e.event, door: (e) => e.door, away: (e) => e.away };
 // Movements without a picture stand together, so that the recordings are easy to find

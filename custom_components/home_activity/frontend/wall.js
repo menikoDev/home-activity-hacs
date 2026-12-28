@@ -1,6 +1,6 @@
 // Several cameras at the same moment. Every tile has a video of its own, the clock is one for all.
 import { Reel } from './reel.js';
-import { esc, hms } from './words.js';
+import { apart, esc, hms } from './words.js';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 export const near = (list, t) => { let best = null; for (const x of list) { if (x[0] <= t || !best) best = x; else break; } return best; };
 // The frame around the tiles, for recordings and for live pictures. An odd number leaves a place for words
@@ -17,10 +17,12 @@ export class Wall {
   pause() { for (const x of this.tiles) x.v.pause(); }
   film(x, t) { return this.bad.has(x.cam) || this.on.only() && x.T.photos.length ? undefined : x.T.video.find((p) => t >= p[0] && t < p[0] + p[2]); }
   what(x, t) { if (this.film(x, t)) return 'film'; const p = near(x.T.photos, t); return p ? 'p' + p[0] : 'none'; }
+  // The photo of a tile stays while time goes on, so its distance is told anew
+  tell(x, t) { if (x.still == null) return; const n = x.el.querySelector('.wn'), s = `${this.on.names(x.cam)} · ${hms(x.still / 1000)}${apart(x.still, t)}`; if (n.textContent !== s) n.textContent = s; }
   at(t) { return Promise.all(this.tiles.map((x) => this.one(x, t))); }
   // One tile at one moment: video, else the photo taken last
   async one(x, t) {
-    const turn = ++x.turn, e = this.event, mine = () => turn === x.turn, img = () => x.el.querySelector('img'), name = (kind) => { x.el.querySelector('.wn').textContent = `${this.on.names(x.cam)} · ${kind}`; }, say = (s) => { x.el.querySelector('.ws').textContent = s; if (s) { x.v.hidden = true; img().hidden = true; name('no picture'); } }; x.state = this.what(x, t);
+    const turn = ++x.turn, e = this.event, mine = () => turn === x.turn, img = () => x.el.querySelector('img'), name = (kind) => { x.still = null; x.el.querySelector('.wn').textContent = `${this.on.names(x.cam)} · ${kind}`; }, say = (s) => { x.el.querySelector('.ws').textContent = s; if (s) { x.v.hidden = true; img().hidden = true; name('no picture'); } }; x.state = this.what(x, t);
     if (x.state === 'film') {
       try {
         if (!x.reel) { x.reel = new Reel(x.v, (p) => this.files.piece(e, p), () => x.T.video); x.reel.opened = x.reel.open(); } const r = x.reel; r.speed = this.speed || 1; await r.opened; if (!mine()) return; await r.seek(t); if (!mine()) return;
@@ -30,7 +32,7 @@ export class Wall {
     x.v.pause(); const p = near(x.T.photos, t); if (!p) return say('Nothing was taken here');
     try {
       const url = await this.files.photo(e, p); if (!mine()) return; const old = img(); if (old.src !== url) { const n = new Image(); n.alt = ''; n.src = url; await n.decode().catch(() => {}); if (!mine()) return; old.replaceWith(n); }
-      say(''); x.v.hidden = true; img().hidden = false; name(hms(p[0] / 1000));
+      say(''); x.v.hidden = true; img().hidden = false; x.still = p[0]; this.tell(x, t);
     } catch (q) { if (mine()) say('This photo does not load'); }
   }
   // Runs while some camera has video. The first video leads the clock and the others follow it. speed(), mine(), told(t)

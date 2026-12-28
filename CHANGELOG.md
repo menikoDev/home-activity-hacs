@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.9.0] - 2026-12-28
+
+### Added
+
+- Only motion, on from the start: playing jumps over the time without motion and tells how long it was, and the check photos are not in the list or on the timeline. One tap or the key M brings everything back. Nothing is deleted. Where the sensors know of no motion in a recording, nothing is jumped over.
+- Watch the day shows the camera with motion large. It stays while something moves there and for at least 4 seconds, then the next one takes over. A camera chosen by hand stays until the next recording.
+- The timeline has a filter: all, only video, only photos (key T). It stays chosen. What is opened from the timeline plays the same way, and Watch the day takes only the recordings that have it.
+- The live window has the controls of every camera that has some: turn, zoom, saved positions and the switch. They are found by themselves: buttons named like pan_left or zoom_in and a list named position on the device of the camera. Held down, an arrow goes on turning.
+- A photo that was not taken at the moment shown tells how far away it is, like "19 min later" or "40 s earlier".
+
+### Changed
+
+- Photos play evenly, ten seconds in one, and the picture says so. Before, every photo had the same time, whether 5 or 30 seconds lay between them. A hole of more than 45 seconds is jumped over.
+- Watch the day does not set the speed to 4× any more.
+- The timeline shows for every camera when that camera really took something, not how long the whole recording was. A strong line is video, a thin one photos. Check photos are single points and no longer stand in one block with a recording.
+
+### Fixed
+
+- Only video: at the end of a video the page waited some seconds and then showed a photo from another time.
+- Two cameras that finished a photo of one event at the same moment could leave an error in the log, and its card on the disk was written a little later.
+
 ## [0.8.0] - 2026-12-28
 
 ### Added

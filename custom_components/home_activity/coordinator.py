@@ -1,6 +1,7 @@
 """Connects the parts. The only one that listens to Home Assistant."""
 from __future__ import annotations
 
+import re
 import asyncio
 import base64
 import json
@@ -42,6 +43,7 @@ SIGNAL = f"{DOMAIN}_update"
 # The counting of megabytes is written at most this often, it is not worth more
 COUNT_EVERY = 600
 MISSING = (None, "unavailable", "unknown")
+MOVES = re.compile(r"^button\..*(?:pan|tilt|ptz)_(left|right|up|down)$|^button\..*zoom_(in|out)$|^select\..*_position$")
 
 
 class Coordinator:
@@ -217,6 +219,17 @@ class Coordinator:
             return None
         found = [e.entity_id for e in er.async_entries_for_device(registry, lens.device_id) if e.domain == "switch" and "privacy" in e.entity_id]
         return {"entity": found[0], "on": "off"} if len(found) == 1 else None
+
+    def _moves(self, camera: str) -> dict[str, str]:
+        """The buttons that turn and zoom this camera, and the list of its saved positions: everything of the kind on its device."""
+        registry = er.async_get(self.hass)
+        found: dict[str, str] = {}
+        for own in (camera, (self.options.get(CONF_STREAMS) or {}).get(camera)):
+            entry = registry.async_get(own or "")
+            for other in er.async_entries_for_device(registry, entry.device_id) if entry and entry.device_id else []:
+                if match := MOVES.search(other.entity_id):
+                    found.setdefault(match[1] or match[2] or "position", other.entity_id)
+        return found
 
     def _waking(self, camera: str, stamp: float) -> bool:
         lens = self.hass.states.get(self._lens(camera) or "")
@@ -747,7 +760,7 @@ class Coordinator:
             "home": self.options[CONF_HOME], "door": self.options.get(CONF_DOOR),
             "cameras": [
                 {"entity": camera, "id": self.numbers[camera], "old": camera.split(".", 1)[1], "name": self._camera_name(camera), "rooms": self._rooms(camera),
-                 "closed": self._lens(camera), "power": power.get(camera), "switch": self._switch(camera, power), "live": (self.options.get(CONF_STREAMS) or {}).get(camera) or camera, "failing": self._sources[camera].failing, "video": self._videos[camera].has, "no_video": self._videos[camera].failing} for camera in self._cameras
+                 "closed": self._lens(camera), "power": power.get(camera), "switch": self._switch(camera, power), "moves": self._moves(camera), "live": (self.options.get(CONF_STREAMS) or {}).get(camera) or camera, "failing": self._sources[camera].failing, "video": self._videos[camera].has, "no_video": self._videos[camera].failing} for camera in self._cameras
             ],
             "motion": [{"entity": entity, "room": self._room(entity)} for entity in self.options[CONF_MOTION]],
             "asleep": [{"entity": entity, "room": self._room(entity)} for entity in self.options[CONF_ASLEEP]],

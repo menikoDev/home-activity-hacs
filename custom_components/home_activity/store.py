@@ -13,6 +13,7 @@ import logging
 import os
 import re
 import shutil
+import threading
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -99,6 +100,7 @@ def video_name(ms: int, camera: str, length: int) -> str:
 class Store:
     def __init__(self, folder: Path) -> None:
         self.folder = folder
+        self._cards = threading.Lock()
 
     def _write(self, path: Path, data: bytes) -> None:
         """A half-written file must never look like a whole one."""
@@ -114,7 +116,9 @@ class Store:
     def save_event(self, record: Record) -> None:
         folder = self.folder / record.id
         folder.mkdir(parents=True, exist_ok=True)
-        self._write(folder / "event.json", json.dumps(record.meta()).encode())
+        # Two cameras may finish a photo of one event at the same moment. One after the other, the later knows more
+        with self._cards:
+            self._write(folder / "event.json", json.dumps(record.meta()).encode())
 
     def save(self, record_id: str, name: str, data: bytes) -> None:
         folder = self.folder / record_id
