@@ -164,7 +164,7 @@ class HomeActivityPage extends HTMLElement {
     const D = this.day; if (!D || this.$('.main').hidden) return; const box = this.$('.lanes'), known = new Set(D.cams.map((c) => c.id)), E = this.shown().filter((e) => e.event && this.has(e)), of = (e, id) => e.event.photos.some((p) => p[1] === id) || (e.event.video || []).some((p) => p[1] === id);
     const old = [...new Set(E.flatMap((e) => [...e.event.photos, ...(e.event.video || [])].map((p) => p[1])))].filter((id) => !known.has(id) && !this.info.cameras.some((c) => c.old === id)), was = (id) => (this.info.cameras.find((c) => c.id === id) || {}).old;
     const T = [...D.cams, ...old.map((id) => ({ id, name: id, list: [] }))].map((c) => ({ ...c, events: c.id ? E.filter((e) => of(e, c.id) || of(e, was(c.id))) : [] })), s = this.scale = draw(D, this.view || [D.start, D.end], box.clientWidth || 600, T, this.rooms, D.now);
-    this.$('.rm').setAttribute('aria-pressed', this.rooms); this.$('[data-z=all]').disabled = this.$('[data-z=out]').disabled = !this.view;
+    const R = this.$('.rm'); R.setAttribute('aria-pressed', this.rooms); R.textContent = s.own ? 'Other rooms' : 'Rooms'; R.hidden = !s.more; this.$('[data-z=all]').disabled = this.$('[data-z=out]').disabled = !this.view;
     if (box.was !== s.html) { const keep = new Map([...box.querySelectorAll('.clip span')].filter((n) => n.firstChild).map((n) => [n.dataset.p, n.firstChild])); box.was = s.html; box.innerHTML = s.html; this.frames(keep); }
     this.spot();
   }
