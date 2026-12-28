@@ -130,7 +130,7 @@ PAGE = """<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport"
 const T0=Date.now();const RealDate=Date;const NOW=%d;window.Date=class extends RealDate{constructor(...a){super(...(a.length?a:[NOW+RealDate.now()-T0]))}static now(){return NOW+RealDate.now()-T0}};
 const st=(s,a)=>({state:s,attributes:a||{}});window.hassStates={'input_boolean.home':st('on'),'switch.general_home_activity_photos':st('on'),'switch.general_home_activity_guard':st('off'),'switch.general_home_activity_record':st('off'),'binary_sensor.general_home_activity_recording':st('off'),'binary_sensor.general_home_activity_watching':st('off',{failing:[]})};
 window.make=(admin,extra)=>({user:{is_admin:admin},states:{...hassStates,...extra},callWS:async(m)=>{const r=await fetch('/ws',{method:'POST',body:JSON.stringify(m)});const j=await r.json();if(!r.ok)throw j;return j},fetchWithAuth:(u)=>fetch(u),callService:async(d,s,x)=>{await fetch('/call',{method:'POST',body:JSON.stringify([d,s,x])})}});
-</script><script type="module">import '/page/page.js';const p=document.createElement('home-activity-page');p.narrow=innerWidth<800;p.hass=make(!location.search.includes('plain'));document.body.append(p);window.p=p;window.q=(s)=>p.shadowRoot.querySelector(s);window.txt=(s)=>(q(s)||{}).textContent;</script></body></html>"""
+</script><script type="module">import '/page/page.js';const p=document.createElement('home-activity-page');p.narrow=innerWidth<800;Object.assign(p,{panel:{component_name:'custom',url_path:'home-activity',config:{}},route:{prefix:'/home-activity',path:''}});/* like Home Assistant does */p.hass=make(!location.search.includes('plain'));document.body.append(p);window.p=p;window.q=(s)=>p.shadowRoot.querySelector(s);window.txt=(s)=>(q(s)||{}).textContent;</script></body></html>"""
 
 
 async def main():
@@ -247,4 +247,5 @@ async def main():
     print("pictures:", OUT); print("FAILED: " + ", ".join(BAD) if BAD else "all ok")
     return 1 if BAD else 0
 
-sys.exit(asyncio.run(main()))
+if __name__ == "__main__":
+    sys.exit(asyncio.run(main()))
