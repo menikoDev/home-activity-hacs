@@ -1,5 +1,9 @@
 # Changelog
 
+## [0.2.1] - 2026-12-28
+
+- The key can be created: inside Home Assistant the form for it stayed empty, and so did the day
+
 ## [0.2.0] - 2026-12-28
 
 - Every encrypted photo can go straight to Cloudflare R2. The disk is only a queue for the time the cloud does not answer
