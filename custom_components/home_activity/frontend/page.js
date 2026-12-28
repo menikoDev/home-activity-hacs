@@ -13,9 +13,9 @@ const SHIELD = I('M12 1 3 5v6c0 5.6 3.8 10.7 9 12 5.2-1.3 9-6.4 9-12V5zm-1.5 16L
 const HTML = `<div class="r"><div class="top"><button class="menu" type="button" aria-label="Menu">${MENU}</button><h1>Home Activity</h1><button class="btn q lk" type="button"></button>
 <div class="pick" role="group" aria-label="Day"><button class="prev" type="button" aria-label="Day before">‹</button><span class="day"></span><button class="next" type="button" aria-label="Day after">›</button></div>
 <div class="pick flt" role="group" aria-label="Show"><button type="button" data-f="all">All</button><button type="button" data-f="photo">Photos</button><button type="button" data-f="door">Doors</button><button type="button" data-f="away">Nobody home</button></div></div>
-<div class="card bar"><p class="state" role="status"></p><button type="button" class="tg" data-s="photos">${CAM}<span>Photos</span></button><button type="button" class="tg" data-s="guard">${SHIELD}<span>Guard</span></button><button type="button" class="tg rec" data-s="record">${REC}<span>Record now</span></button></div>
+<div class="card bar"><p class="state" role="status"></p><button type="button" class="tg" data-s="photos">${CAM}<span>Photos</span></button><button type="button" class="tg" data-s="guard">${SHIELD}<span>Guard</span></button><button type="button" class="tg rec" data-s="record">${REC}<span>Photos now</span></button></div>
 <div class="card lock keybox" hidden></div>
-<div class="main"><div class="left"><div class="card now"><div><div class="pic"></div><div class="ctl"><button class="play" type="button" aria-label="Play">${PLAY}</button><input class="pos" type="range" min="0" value="0" aria-label="Photo"><output class="cnt"></output></div></div>
+<div class="main"><div class="left"><div class="card now"><div><div class="pic"></div><div class="cams" role="group" aria-label="Camera"></div><div class="ctl"><button class="play" type="button" aria-label="Play">${PLAY}</button><input class="pos" type="range" min="0" value="0" aria-label="Photo"><output class="cnt"></output></div></div>
 <div class="about"><b class="what"></b><p class="why"></p><h2>Where, at <span class="at"></span></h2><div class="plan"></div><p class="sum eyes" style="margin:10px 0 0"></p></div></div>
 <div class="card"><h2>The day</h2><p class="sum total"></p><div class="lanes"></div><div class="key"><span><i style="--c:#6ea8f5"></i>motion</span><span><i style="--c:#ffd36b"></i>photos</span><span><i style="--c:#ff9d7a"></i>door open</span><span><i style="--c:#c9a2ff"></i>asleep</span><span><i style="--c:#5fd0b5"></i>camera on</span><span><i style="--c:#46557f"></i>nobody home</span></div></div></div>
 <div class="card"><h2 class="lh">Events</h2><div class="scroll list"></div></div></div><p class="dim foot"></p></div>`;
@@ -34,13 +34,15 @@ class HomeActivityPage extends HTMLElement {
     on('.flt', 'click', (e) => { const b = e.target.closest('[data-f]'); if (b) { this.stop(); this.filter = b.dataset.f; this.draw(); } });
     on('.bar', 'click', (e) => { const b = e.target.closest('[data-s]'); if (b && this.info) this._hass.callService('switch', 'toggle', { entity_id: this.info.entities[b.dataset.s] }).catch(() => this.note('Did not work')); });
     on('.list', 'click', (e) => { const b = e.target.closest('.ev'); if (!b) return; this.pick(this.day.list.find((x) => x.id === b.dataset.id)); if (this.clientWidth < 1051) $('.main').scrollIntoView({ behavior: 'smooth' }); });
-    on('.play', 'click', () => (this.run ? this.stop() : this.play())); on('.pos', 'input', () => { this.stop(); this.i = +$('.pos').value; this.show(); });
+    on('.cams', 'click', (x) => { const b = x.target.closest('[data-c]'); if (b) this.turnTo(b.dataset.c); }); on('.play', 'click', () => (this.run ? this.stop() : this.play())); on('.pos', 'input', () => { this.stop(); this.i = +$('.pos').value; this.show(); });
     on('.lanes', 'click', (e) => this.point(e.clientX - $('.lanes').getBoundingClientRect().left));
   }
   set narrow(v) { this.shadowRoot.querySelector('.r').classList.toggle('narrow', !!v); }
   set hass(h) { const first = !this._hass; this._hass = h; if (first && this.isConnected) this.start(); else if (this.info) this.states(); }
-  connectedCallback() { if (this._hass) this.start(); this.sized = new ResizeObserver(() => { if (this.day && this.clientWidth !== this.wide) this.draw(); }); this.sized.observe(this); }
-  disconnectedCallback() { this.stop(); clearInterval(this.fresh); this.sized && this.sized.disconnect(); this.photos.clear(); this.token++; }
+  // The page is dark already. Browser add-ons that make pages dark would turn its light buttons black, this mark tells them to leave it. HA's other pages do not get it
+  lock(on) { let m = document.head.querySelector('meta[name=darkreader-lock]'); if (on && !m) { m = document.createElement('meta'); m.name = 'darkreader-lock'; document.head.append(m); this.mark = m; } else if (!on && this.mark) { this.mark.remove(); this.mark = null; } }
+  connectedCallback() { this.lock(true); if (this._hass) this.start(); this.sized = new ResizeObserver(() => { if (this.day && this.clientWidth !== this.wide) this.draw(); }); this.sized.observe(this); }
+  disconnectedCallback() { this.lock(false); this.stop(); clearInterval(this.fresh); this.sized && this.sized.disconnect(); this.photos.clear(); this.token++; }
   async start() {
     clearInterval(this.fresh); this.fresh = setInterval(() => { if (!document.hidden && this.offset === 0) this.load(true); }, 15000);
     try { this.info = await this._hass.callWS({ type: 'home_activity/info' }); } catch (e) { this.note('Home Activity is not running. Look at Settings, Devices & services'); return; }
@@ -81,16 +83,28 @@ class HomeActivityPage extends HTMLElement {
     this.$('.total').innerHTML = [D.sleep.length ? 'Asleep: ' + esc(D.sleep.map(span).join(' · ')) : '', D.cams.length ? 'Cameras on: ' + esc(D.cams.map((c) => { const t = total(c.list); return c.name + ' ' + (!t ? 'never' : t >= whole - 300 ? 'all the time' : long(t)); }).join(' · ')) : ''].filter(Boolean).join('<br>');
     this.scale = draw(D, this.$('.lanes').clientWidth || 600, D.now); this.$('.lanes').innerHTML = this.scale.svg; this.show();
   }
+  // The photos of one camera. Two cameras in one row would jump between two rooms
+  series() {
+    const e = this.cur, all = e && e.event ? e.event.photos : [], N = new Map(); for (const [, c] of all) N.set(c, (N.get(c) || 0) + 1);
+    if (!N.has(this.cam)) this.cam = [...N].reduce((a, b) => (b[1] > a[1] ? b : a), ['', 0])[0];
+    return { N, list: N.size > 1 ? all.filter(([, c]) => c === this.cam) : all };
+  }
+  camName(id) { return (this.info.cameras.find((c) => c.id === id || c.old === id) || {}).name || id; }
+  // Another camera at the same moment
+  turnTo(id) { const at = (this.series().list[this.i] || [0])[0]; this.stop(); this.cam = id; const L = this.series().list; this.i = L.reduce((b, p, i) => (Math.abs(p[0] - at) < Math.abs(L[b][0] - at) ? i : b), 0); this.show(); }
   async show() {
-    const e = this.cur, P = e && e.event ? e.event.photos : [], n = P.length, pic = this.$('.pic'); this.$('.ctl').hidden = !n || !this.key; this.i = Math.min(this.i, Math.max(0, n - 1));
+    const e = this.cur, { N, list: P } = this.series(), n = P.length, pic = this.$('.pic'); this.$('.ctl').hidden = !n || !this.key; this.i = Math.min(this.i, Math.max(0, n - 1));
     if (n) { this.$('.pos').max = n - 1; this.$('.pos').value = this.i; this.$('.cnt').textContent = `${this.i + 1} / ${n}`; this.at = P[this.i][0] / 1000; } else if (e) this.at = e.a;
     this.$('.what').textContent = e ? e.title : ''; this.$('.why').textContent = e ? `${e.sub} · ${hm(e.a)}, ${e.running ? 'now' : long(e.b - e.a)}` : ''; this.where();
+    const C = this.$('.cams'), html = N.size > 1 && this.key ? [...N].map(([id, k]) => `<button type="button" data-c="${esc(id)}" aria-pressed="${id === this.cam}">${esc(this.camName(id))} <small>${k}</small></button>`).join('') : ''; C.hidden = !html; if (C.was !== html) { C.was = html; C.innerHTML = html; }
     const say = (t) => { pic.innerHTML = `<div class="none">${esc(t)}</div>`; }, turn = this.turn = (this.turn || 0) + 1;
     if (!e) return say('Nothing to show'); if (!n) return say(e.event ? 'The cameras gave no photo' : e.kind === 'motion' && !e.away ? 'No photos: somebody was home' : 'No photos'); if (!this.key) return say(`${n} photos, locked`);
-    const [ms, cam] = P[this.i], name = (this.info.cameras.find((c) => c.id === cam || c.old === cam) || {}).name || cam;
+    const [ms, cam] = P[this.i], name = this.camName(cam);
     try {
-      const url = await this.photos.get(e.event, P[this.i]); if (turn !== this.turn) return; let img = pic.querySelector('img'); if (!img) { pic.innerHTML = '<img alt=""><div class="stamp"></div>'; img = pic.querySelector('img'); }
-      img.src = url; img.alt = `${name}, ${hms(ms / 1000)}`; await img.decode().catch(() => {}); if (turn !== this.turn) return; this.$('.stamp').textContent = `${name} · ${hms(ms / 1000)}`; this.photos.ahead(e.event, this.i);
+      const url = await this.photos.get(e.event, P[this.i]); if (turn !== this.turn) return; const old = pic.querySelector('img');
+      // The next photo is made ready first and then takes the place of the old one, so nothing blinks
+      if (!old || old.src !== url) { const img = new Image(); img.src = url; await img.decode().catch(() => {}); if (turn !== this.turn) return; img.alt = `${name}, ${hms(ms / 1000)}`; if (old) old.replaceWith(img); else { pic.innerHTML = '<div class="stamp"></div>'; pic.prepend(img); } }
+      this.$('.stamp').textContent = `${name} · ${hms(ms / 1000)}`; this.photos.ahead(e.event, P, this.i);
     } catch (x) { if (turn === this.turn) say(x.message === 'other key' ? 'This photo was made with another key' : x.name === 'OperationError' ? 'This photo is damaged' : x.message || 'Could not load the photo'); }
   }
   where() {
@@ -102,8 +116,8 @@ class HomeActivityPage extends HTMLElement {
   stop() { this.run = 0; const b = this.$('.play'); b.innerHTML = PLAY; b.setAttribute('aria-label', 'Play'); }
   // Waits for every photo, so on a slow line it plays slower and skips none
   async play() {
-    const e = this.cur, n = e && e.event ? e.event.photos.length : 0, me = this.run = Date.now(), b = this.$('.play'); if (!n) return; b.innerHTML = STOP; b.setAttribute('aria-label', 'Stop'); if (this.i >= n - 1) this.i = 0;
-    while (this.run === me && this.isConnected) { const t = Date.now(); await this.show(); await new Promise((r) => setTimeout(r, Math.max(30, 220 - (Date.now() - t)))); if (this.run !== me) return; if (this.i >= n - 1) return this.stop(); this.i++; }
+    const size = () => this.series().list.length, me = this.run = Date.now(), b = this.$('.play'); if (!size()) return this.stop(); b.innerHTML = STOP; b.setAttribute('aria-label', 'Stop'); if (this.i >= size() - 1) this.i = 0;
+    while (this.run === me && this.isConnected) { const t = Date.now(); await this.show(); await new Promise((r) => setTimeout(r, Math.max(30, 220 - (Date.now() - t)))); if (this.run !== me) return; if (this.i >= size() - 1) return this.stop(); this.i++; }
   }
 }
 if (!customElements.get('home-activity-page')) customElements.define('home-activity-page', HomeActivityPage);

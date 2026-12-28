@@ -18,7 +18,7 @@ export const inside = (list, t) => list.some(([a, b]) => t >= a && t <= b);
 
 const PLACE = { bed: 'In the bed', sofa: 'On the sofa', floor: 'On the floor' };
 export const place = (a) => PLACE[(a || {}).place] || (a && a.place ? String(a.place) : '');
-const WHY = { door: 'Door opened', motion: 'Motion', record: 'Recorded by hand' };
+const WHY = { door: 'Door opened', motion: 'Motion', record: 'Started by hand' };
 
 export function build(info, history, events, start, end) {
   const on = (s) => s === 'on', H = (id, w = on) => spans(history[id], w, start, end), rooms = new Map(), sleep = [], room = (n) => rooms.get(n) || rooms.set(n, []).get(n);

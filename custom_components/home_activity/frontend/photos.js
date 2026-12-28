@@ -13,5 +13,5 @@ export class Photos {
     while (this.map.size > KEEP) { const [k, v] = this.map.entries().next().value; this.map.delete(k); v.then((u) => URL.revokeObjectURL(u), () => {}); }
     return p;
   }
-  ahead(event, i, n = 3) { for (let k = i + 1; k <= i + n && k < event.photos.length; k++) this.get(event, event.photos[k]).catch(() => {}); }
+  ahead(event, list, i, n = 3) { for (let k = i + 1; k <= i + n && k < list.length; k++) this.get(event, list[k]).catch(() => {}); }
 }
