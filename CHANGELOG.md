@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.6.0] - 2026-12-28
+
+### Changed
+
+- The motion of a room stands right under the camera that watches it, in one block with its pictures. The page takes the rooms from the setting "Sensors and video of every camera"; without sensors there it takes the room the camera stands in. The button Rooms is named Other rooms and shows those without a camera.
+
+### Fixed
+
+- In a window of middle width the buttons below the picture ran over the rooms beside it. The choice between video and photos has its own row there now.
+
 ## [0.5.0] - 2026-12-28
 
 ### Added
