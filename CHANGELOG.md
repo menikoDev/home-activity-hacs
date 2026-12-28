@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.2.2] - 2026-12-28
+
+### Fixed
+
+- Photos of two cameras are no longer mixed. When an event has more than one camera, buttons under the picture choose it, and the other camera opens at the same moment.
+- Nothing blinks between two photos: the next one takes the place of the old one when it is ready.
+- Playing goes on with the photos that arrive while the event is still running.
+- Add-ons that make web pages dark leave the colours of the page alone. They turned the light buttons black.
+- Rooms of sensors without an area are found by the name of the area too, for areas that were renamed.
+
+### Changed
+
+- The button "Record now" is called "Photos now": it takes photos, there is no video yet.
+
 ## [0.2.1] - 2026-12-28
 
 - The key can be created: inside Home Assistant the form for it stayed empty, and so did the day
