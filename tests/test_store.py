@@ -100,3 +100,11 @@ def test_video_survives_a_restart_and_its_name_says_everything(tmp_path):
     again, = store.load()
     assert again.video == r.video and again.in_cloud(video_name(MS, "c2", 2000)) and not again.in_cloud(video_name(MS + 2100, "c1", 3900)) and again.sent == 77
     assert not again.in_cloud("../event.json")
+
+
+def test_pieces_that_come_in_another_order_stand_in_order():
+    r = Record(ID, 1798449072.0, None, "door", False, False)
+    for ms in (MS + 4000, MS, MS + 2000, MS):
+        r.add(video_name(ms, "c1", 2000))
+        r.add(photo_name(ms, "c1"))
+    assert [v[0] for v in r.video] == [p[0] for p in r.photos] == [MS, MS + 2000, MS + 4000]
