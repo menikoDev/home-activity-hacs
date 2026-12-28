@@ -23,10 +23,11 @@ const HTML = `<div class="r"><div class="top"><button class="menu" type="button"
 class HomeActivityPage extends HTMLElement {
   constructor() {
     super(); this.attachShadow({ mode: 'open' }); this.shadowRoot.innerHTML = `<style>${STYLE}</style>${HTML}`;
+    // Home Assistant sets hass, narrow, route and panel on this element: those names are taken
     this.offset = 0; this.filter = 'all'; this.cur = null; this.i = 0; this.at = 0; this.key = null; this.token = 0;
     this.photos = new Photos(async (path) => { const r = await this._hass.fetchWithAuth('/api/home_activity/photo/' + path); if (!r.ok) throw Error(r.status === 404 ? 'This photo is not there any more' : r.status === 502 ? 'The cloud does not answer. Try again later' : 'Home Assistant answered ' + r.status); return r.arrayBuffer(); });
     const $ = (q) => this.shadowRoot.querySelector(q), on = (q, t, f) => $(q).addEventListener(t, f); this.$ = $;
-    this.panel = new KeyPanel($('.keybox'), async (key, pub, replace) => { if (pub) this.info = await this._hass.callWS({ type: 'home_activity/set_key', public: pub, ...(replace ? { replace: true } : {}) }); await keys.save(key); this.unlock(key); }, () => this.showKey(false));
+    this.keyPanel = new KeyPanel($('.keybox'), async (key, pub, replace) => { if (pub) this.info = await this._hass.callWS({ type: 'home_activity/set_key', public: pub, ...(replace ? { replace: true } : {}) }); await keys.save(key); this.unlock(key); }, () => this.showKey(false));
     on('.menu', 'click', () => this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true })));
     on('.lk', 'click', async () => { if (this.key) { await keys.forget(); this.unlock(null); } else this.showKey(true); });
     on('.prev', 'click', () => this.go(-1)); on('.next', 'click', () => this.go(1));
@@ -47,7 +48,7 @@ class HomeActivityPage extends HTMLElement {
     this.unlock(key && key.id === this.info.key ? key : null); if (!this.key && !this.skipped) this.showKey(true); this.states(); await this.load();
   }
   unlock(key) { this.stop(); this.key = key; this.photos.setKey(key); this.$('.lk').textContent = key ? 'Lock photos' : 'Unlock photos'; this.showKey(false, true); this.states(); if (this.day) this.show(); }
-  showKey(open, quiet) { if (!open && !quiet) { this.skipped = true; this.panel.close(); } this.$('.keybox').hidden = !open; this.$('.main').hidden = open; if (open) { this.stop(); this.panel.open(this.info, !!(this._hass.user || {}).is_admin); } else if (this.day) this.draw(); }
+  showKey(open, quiet) { if (!open && !quiet) { this.skipped = true; this.keyPanel.close(); } this.$('.keybox').hidden = !open; this.$('.main').hidden = open; if (open) { this.stop(); this.keyPanel.open(this.info, !!(this._hass.user || {}).is_admin); } else if (this.day) this.draw(); }
   note(t) { this.$('.state').textContent = t; }
   states() {
     const S = this._hass.states, on = (e) => (S[e] || {}).state === 'on', E = this.info.entities, w = S[E.watching], bad = (w && w.attributes.failing) || [], home = on(this.info.home), names = this.info.cameras.filter((c) => bad.includes(c.entity)).map((c) => c.name);
