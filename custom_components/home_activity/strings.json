@@ -8,11 +8,11 @@
           "someone_home": "Somebody is home",
           "door": "Entry door sensor",
           "entry_camera": "Entry camera",
-          "away_cameras": "Other cameras",
+          "away_cameras": "Cameras that take photos when nobody is home",
           "lens_closed": "Lens closed sensors",
           "motion": "Motion and presence sensors",
           "asleep": "Sleep sensors",
-          "watched": "Other cameras, only for the page",
+          "watched": "Cameras without photos (shows only when they were on)",
           "keep_days": "Keep photos for",
           "max_size_mb": "Space for photos",
           "record_minutes": "Record switches itself off after"
@@ -25,12 +25,34 @@
           "motion": "One for each room. While nobody is home, any of them starts photos.",
           "asleep": "Only for the page.",
           "watched": "Switches of cameras that cannot give photos. The page shows when they were on.",
-          "max_size_mb": "When it is full, the oldest photos go first."
+          "max_size_mb": "On this disk. When it is full, the oldest photos go first. With a cloud this is the limit for photos that wait: they are never deleted, new ones stop."
+        }
+      },
+      "reconfigure": {
+        "title": "Copy in the cloud",
+        "description": "Every encrypted photo goes straight to Cloudflare R2. This disk is used only while the cloud does not answer. Leave the address empty to keep the photos here.",
+        "data": {
+          "endpoint": "S3 address",
+          "bucket": "Bucket",
+          "access_key_id": "Access Key ID",
+          "secret_access_key": "Secret Access Key"
+        },
+        "data_description": {
+          "endpoint": "From the page of the API token, for example https://….r2.cloudflarestorage.com",
+          "access_key_id": "A token with Object Read & Write for this bucket only.",
+          "secret_access_key": "Never shown again. Empty keeps the saved one."
         }
       }
     },
     "abort": {
-      "single_instance_allowed": "Home Activity is already set up."
+      "single_instance_allowed": "Home Activity is already set up.",
+      "reconfigure_successful": "Saved."
+    },
+    "error": {
+      "incomplete": "Please fill in all four fields.",
+      "bad_endpoint": "This is no https address.",
+      "denied": "The cloud refuses the keys or does not know the bucket.",
+      "no_answer": "The cloud does not answer."
     }
   },
   "options": {
@@ -42,11 +64,11 @@
           "someone_home": "Somebody is home",
           "door": "Entry door sensor",
           "entry_camera": "Entry camera",
-          "away_cameras": "Other cameras",
+          "away_cameras": "Cameras that take photos when nobody is home",
           "lens_closed": "Lens closed sensors",
           "motion": "Motion and presence sensors",
           "asleep": "Sleep sensors",
-          "watched": "Other cameras, only for the page",
+          "watched": "Cameras without photos (shows only when they were on)",
           "keep_days": "Keep photos for",
           "max_size_mb": "Space for photos",
           "record_minutes": "Record switches itself off after"
@@ -59,7 +81,7 @@
           "motion": "One for each room. While nobody is home, any of them starts photos.",
           "asleep": "Only for the page.",
           "watched": "Switches of cameras that cannot give photos. The page shows when they were on.",
-          "max_size_mb": "When it is full, the oldest photos go first."
+          "max_size_mb": "On this disk. When it is full, the oldest photos go first. With a cloud this is the limit for photos that wait: they are never deleted, new ones stop."
         }
       }
     }
@@ -93,6 +115,9 @@
       },
       "free_space": {
         "name": "Free Space"
+      },
+      "waiting": {
+        "name": "Waiting for Cloud"
       }
     }
   },
@@ -104,6 +129,14 @@
     "disk_full": {
       "title": "Home Activity stopped: the disk is almost full",
       "description": "Less than 3 GB is free. Photos start again when there is more space."
+    },
+    "queue_full": {
+      "title": "Home Activity stopped: too many photos wait for the cloud",
+      "description": "The cloud has not answered for a long time and the space for photos is used up. Photos start again by themselves when they are uploaded."
+    },
+    "cloud_denied": {
+      "title": "Home Activity: the cloud refuses the keys",
+      "description": "Photos stay on this disk for now. Open Settings, Devices & services, Home Activity, Reconfigure and check the keys and the bucket."
     }
   }
 }

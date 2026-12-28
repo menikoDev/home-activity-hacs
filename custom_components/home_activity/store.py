@@ -1,7 +1,9 @@
 """Encrypted photos on the disk. Knows nothing about what is in them. Blocking: call it in the executor.
 
 <folder>/<date>/<HHMMSS-xxxx>/event.json and <milliseconds>_<camera>.hap
-The list of photos is the list of files, so a power cut loses nothing but the photo being written.
+Without a cloud the list of photos is the list of files, so a power cut loses nothing but the photo being written.
+With a cloud every .hap file here is one that still has to be uploaded, under the same name. What was uploaded stands
+in event.json. When the two disagree, the file wins: it is uploaded once more, which changes nothing.
 """
 from __future__ import annotations
 
@@ -16,6 +18,8 @@ from pathlib import Path
 _LOGGER = logging.getLogger(__name__)
 EVENT_ID = re.compile(r"\d{4}-\d{2}-\d{2}/\d{6}-[0-9a-f]{4}")
 PHOTO = re.compile(r"(\d{13})_([a-z0-9_]+)\.hap")
+# What the cloud needs to know about an event: encrypted, at its start and at its end
+CARDS = ("start.hap", "end.hap")
 
 
 @dataclass
@@ -26,14 +30,22 @@ class Record:
     reason: str
     home: bool
     guard: bool
-    photos: list[tuple[int, str]] = field(default_factory=list)  # (milliseconds, camera)
-    size: int = 0
+    photos: list[tuple[int, str]] = field(default_factory=list)  # (milliseconds, camera), here or in the cloud
+    waiting: dict[str, int] = field(default_factory=dict)  # files on this disk: name, size
+    cloud: set[tuple[int, str]] = field(default_factory=set)  # photos the cloud has confirmed
+    sure: bool = True  # False: cut off, the cloud may have more than this card says
+
+    @property
+    def size(self) -> int:
+        """Space on this disk."""
+        return sum(self.waiting.values())
 
     def meta(self) -> dict:
-        return {"v": 1, "start": self.start, "end": self.end, "reason": self.reason, "home": self.home, "guard": self.guard}
+        meta = {"v": 1, "start": self.start, "end": self.end, "reason": self.reason, "home": self.home, "guard": self.guard}
+        return {**meta, **({"cloud": sorted(self.cloud)} if self.cloud else {}), **({} if self.sure else {"sure": False})}
 
     def as_dict(self) -> dict:
-        return {"id": self.id, **{k: v for k, v in self.meta().items() if k != "v"}, "photos": self.photos}
+        return {"id": self.id, "start": self.start, "end": self.end, "reason": self.reason, "home": self.home, "guard": self.guard, "photos": sorted(self.photos)}
 
 
 def photo_name(ms: int, camera: str) -> str:
@@ -60,16 +72,20 @@ class Store:
         folder.mkdir(parents=True, exist_ok=True)
         self._write(folder / "event.json", json.dumps(record.meta()).encode())
 
-    def save_photo(self, record_id: str, ms: int, camera: str, data: bytes) -> int:
-        self._write(self.folder / record_id / photo_name(ms, camera), data)
-        return len(data)
+    def save(self, record_id: str, name: str, data: bytes) -> None:
+        folder = self.folder / record_id
+        folder.mkdir(parents=True, exist_ok=True)
+        self._write(folder / name, data)
 
-    def path(self, record_id: str, name: str) -> Path | None:
-        """Only names this store writes itself. Anything else, such as .., is no photo."""
-        if not EVENT_ID.fullmatch(record_id) or not PHOTO.fullmatch(name):
+    def read(self, record_id: str, name: str) -> bytes | None:
+        try:
+            return (self.folder / record_id / name).read_bytes()
+        except FileNotFoundError:
             return None
-        path = self.folder / record_id / name
-        return path if path.is_file() else None
+
+    def forget(self, record_id: str, name: str) -> None:
+        """Only after the cloud has confirmed it."""
+        (self.folder / record_id / name).unlink(missing_ok=True)
 
     def load(self) -> list[Record]:
         """Everything on the disk, oldest first. An event cut off by a restart ends with its last photo."""
@@ -78,24 +94,27 @@ class Store:
             name = f"{folder.parent.name}/{folder.name}"
             if not EVENT_ID.fullmatch(name):
                 continue
-            photos, size = [], 0
+            photos, waiting = set(), {}
             for file in folder.iterdir():
                 if file.name.endswith(".part"):
                     file.unlink(missing_ok=True)
                 elif match := PHOTO.fullmatch(file.name):
-                    photos.append((int(match[1]), match[2]))
-                    size += file.stat().st_size
-            photos.sort()
+                    photos.add((int(match[1]), match[2]))
+                    waiting[file.name] = file.stat().st_size
+                elif file.name in CARDS:
+                    waiting[file.name] = file.stat().st_size
             try:
                 meta = json.loads((folder / "event.json").read_bytes())
-                record = Record(name, float(meta["start"]), meta["end"], str(meta["reason"]), bool(meta["home"]), bool(meta["guard"]), photos, size)
+                record = Record(name, float(meta["start"]), meta["end"], str(meta["reason"]), bool(meta["home"]), bool(meta["guard"]), [], waiting,
+                                {(int(ms), str(camera)) for ms, camera in meta.get("cloud", [])}, bool(meta.get("sure", True)))
             except (OSError, ValueError, KeyError, TypeError):
                 if not photos:
                     _LOGGER.warning("Event %s cannot be read and has no photos", name)
                     continue
-                record = Record(name, photos[0][0] / 1000, None, "motion", False, False, photos, size)
+                record = Record(name, min(photos)[0] / 1000, None, "motion", False, False, [], waiting, sure=False)
+            record.photos = sorted(photos | record.cloud)
             if record.end is None:
-                record.end = photos[-1][0] / 1000 if photos else record.start
+                record.end, record.sure = record.photos[-1][0] / 1000 if record.photos else record.start, False
                 self.save_event(record)
             records.append(record)
         return records

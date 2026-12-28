@@ -9,7 +9,10 @@ from .entity import ActivityEntity
 
 
 async def async_setup_entry(hass, entry, async_add_entities) -> None:
-    async_add_entities([PhotosToday(entry.runtime_data, "photos_today"), Size(entry.runtime_data, "size"), Free(entry.runtime_data, "free_space")])
+    coordinator = entry.runtime_data
+    async_add_entities([PhotosToday(coordinator, "photos_today"), Size(coordinator, "size"), Free(coordinator, "free_space")])
+    if coordinator.cloud:
+        async_add_entities([Waiting(coordinator, "waiting")])
 
 
 class PhotosToday(ActivityEntity, SensorEntity):
@@ -46,3 +49,15 @@ class Free(ActivityEntity, SensorEntity):
     def native_value(self) -> float | None:
         free = self.coordinator.free_mb
         return None if free is None else round(free / 1000, 1)
+
+
+class Waiting(ActivityEntity, SensorEntity):
+    """Files on the disk that the cloud has not got yet. Normally 0."""
+
+    _attr_icon = "mdi:cloud-upload"
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    @property
+    def native_value(self) -> int:
+        return self.coordinator.index.waiting

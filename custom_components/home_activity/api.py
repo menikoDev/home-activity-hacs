@@ -9,6 +9,7 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.util import dt as dt_util
 
+from .cloud import CloudError
 from .const import DOMAIN
 
 
@@ -27,10 +28,12 @@ class PhotoView(HomeAssistantView):
 
     async def get(self, request: web.Request, day: str, event: str, name: str) -> web.StreamResponse:
         mgr = _coordinator(self.hass)
-        path = mgr and await self.hass.async_add_executor_job(mgr.store.path, f"{day}/{event}", name)
-        if not path:
+        try:
+            data = await mgr.photo_file(f"{day}/{event}", name) if mgr else None
+        except CloudError:
+            return web.Response(status=502)
+        if data is None:
             return web.Response(status=404)
-        data = await self.hass.async_add_executor_job(path.read_bytes)
         return web.Response(body=data, content_type="application/octet-stream", headers={"Cache-Control": "private, max-age=86400"})
 
 

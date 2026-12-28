@@ -6,9 +6,11 @@ import voluptuous as vol
 from homeassistant.config_entries import ConfigFlow, OptionsFlow
 from homeassistant.core import callback
 from homeassistant.helpers import selector as s
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
+from .cloud import Cloud, CloudConflict, CloudDenied, CloudError
 from .const import (
-    CONF_ASLEEP, CONF_AWAY, CONF_CLOSED, CONF_DAYS, CONF_DOOR, CONF_ENTRY, CONF_HOME, CONF_MOTION, CONF_RECORD, CONF_SIZE,
+    CONF_ASLEEP, CONF_AWAY, CONF_BUCKET, CONF_CLOSED, CONF_DAYS, CONF_DOOR, CONF_ENDPOINT, CONF_ENTRY, CONF_HOME, CONF_KEY, CONF_MOTION, CONF_RECORD, CONF_SECRET, CONF_SIZE,
     CONF_WATCHED, DEFAULTS, DOMAIN, LISTS,
 )
 
@@ -52,6 +54,43 @@ class HomeActivityConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             return self.async_create_entry(title="Home Activity", data={}, options=_clean(user_input))
         return self.async_show_form(step_id="user", data_schema=schema())
+
+    async def async_step_reconfigure(self, user_input=None):
+        """The cloud. Without an address the photos stay on this disk."""
+        entry, errors = self._get_reconfigure_entry(), {}
+        if user_input is not None:
+            data = {key: str(user_input.get(key) or "").strip() for key in (CONF_ENDPOINT, CONF_BUCKET, CONF_KEY, CONF_SECRET)}
+            if not data[CONF_ENDPOINT]:
+                return self.async_update_reload_and_abort(entry, data={})
+            # The secret is never shown again. An empty field keeps it
+            data[CONF_SECRET] = data[CONF_SECRET] or entry.data.get(CONF_SECRET, "")
+            if not (error := await self._try(data)):
+                return self.async_update_reload_and_abort(entry, data=data)
+            errors["base"] = error
+        old = user_input or entry.data
+        text = s.TextSelector()
+        form = vol.Schema({
+            vol.Optional(CONF_ENDPOINT): text, vol.Optional(CONF_BUCKET): text, vol.Optional(CONF_KEY): text,
+            vol.Optional(CONF_SECRET): s.TextSelector(s.TextSelectorConfig(type=s.TextSelectorType.PASSWORD)),
+        })
+        shown = {key: value for key, value in old.items() if key != CONF_SECRET}
+        return self.async_show_form(step_id="reconfigure", data_schema=self.add_suggested_values_to_schema(form, shown), errors=errors)
+
+    async def _try(self, data: dict) -> str | None:
+        """Writes one small file and looks whether it is there."""
+        if not all(data.values()):
+            return "incomplete"
+        try:
+            await Cloud(async_get_clientsession(self.hass), *(data[key] for key in (CONF_ENDPOINT, CONF_BUCKET, CONF_KEY, CONF_SECRET))).put("test.txt", b"Home Activity can write here.\n", 20)
+        except ValueError:
+            return "bad_endpoint"
+        except CloudConflict:
+            return None
+        except CloudDenied:
+            return "denied"
+        except CloudError:
+            return "no_answer"
+        return None
 
     @staticmethod
     @callback
