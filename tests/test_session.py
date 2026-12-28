@@ -59,3 +59,12 @@ def test_an_endless_reason_is_cut_into_events():
     s = Session()
     run(s, 0, int(MAX_EVENT) + 5, "motion")
     assert s.event.start == MAX_EVENT
+
+
+def test_video_while_photos_are_fast_and_by_hand_all_the_time():
+    s = Session()
+    run(s, 0, 10, "motion")
+    assert s.filming(9, BOTH, False) == BOTH and s.filming(9, {"entry"}, False) == {"entry"}
+    assert s.filming(9 + TAIL + 1, BOTH, False) == set()
+    run(s, 10, int(FAST_FOR) + 20, "motion")
+    assert s.filming(FAST_FOR + 19, BOTH, False) == set() and s.filming(FAST_FOR + 19, BOTH, True) == BOTH

@@ -1,6 +1,6 @@
 import json
 from activity.index import Index
-from activity.store import Record, Store, photo_name
+from activity.store import Record, Store, photo_name, video_name
 
 ID = "2026-12-28/101112-ab12"
 MS = 1798449072000
@@ -81,5 +81,22 @@ def test_old_and_too_many_go_first_the_running_one_stays():
     index = Index(records)
     assert [r.id for r in index.expired(now, 14, 1000)] == ["20"]
     assert [r.id for r in index.expired(now, 14, 20)] == ["20", "3"]
-    assert [r.id for r in index.expired(now, 14, 1, keep=records[3])] == ["20", "3", "2"]
+    assert [r.id for r in index.expired(now, 14, 1, keep=(records[3],))] == ["20", "3", "2"]
     assert [e["id"] for e in index.between(now - 2.5 * day, now, now)] == ["2", "1"]
+
+
+def test_video_survives_a_restart_and_its_name_says_everything(tmp_path):
+    store = Store(tmp_path)
+    r = event(store, end=None)
+    for ms, length in ((MS - 6000, 4000), (MS - 2000, 4100), (MS + 2100, 3900)):
+        name = video_name(ms, "c1", length)
+        store.save(ID, name, b"v" * 50)
+    store.save(ID, video_name(MS, "c2", 2000), b"v")
+    r, = store.load()
+    assert r.video == [(MS - 6000, "c1", 4000), (MS - 2000, "c1", 4100), (MS, "c2", 2000), (MS + 2100, "c1", 3900)]
+    assert r.end == (MS + 6000) / 1000 and r.seconds() == 12 and len(r.waiting) == 5
+    r.add(video_name(MS, "c2", 2000), cloud=True); r.sent = 77
+    store.save_event(r); store.forget(ID, video_name(MS, "c2", 2000))
+    again, = store.load()
+    assert again.video == r.video and again.in_cloud(video_name(MS, "c2", 2000)) and not again.in_cloud(video_name(MS + 2100, "c1", 3900)) and again.sent == 77
+    assert not again.in_cloud("../event.json")

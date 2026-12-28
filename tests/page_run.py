@@ -5,13 +5,16 @@ import base64
 import datetime as dt
 import json
 import os
+import shutil
 import socket
+import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import conftest  # noqa: F401
 from activity.crypto import encrypt, key_id, read_public
+from activity.pieces import Cutter
 from aiohttp import ClientSession, web
 
 ROOT = conftest.ROOT
@@ -39,7 +42,7 @@ MOTION = {"binary_sensor.living": [(552, 600), (670, 676), (1170, 1268)], "binar
           "binary_sensor.bathroom": [(476, 498), (1012, 1020)], "binary_sensor.entry": [(605, 616), (668, 669.5), (740, 748), (1044, 1050), (1103, 1108)], "binary_sensor.bedroom": [(455, 475)]}
 AWAY, DOOR = [(618, 743), (1055, 1105)], [(613, 615), (741, 743), (1049, 1050), (1104, 1106)]
 SLEEP = {"binary_sensor.bed_asleep": [(0, 452, "bed")], "binary_sensor.sofa_asleep": [(95, 430, "floor")]}
-EVENTS = [("613-a", 613, 616, "door", True, 24, "entry"), ("668-b", 668, 670, "motion", False, 20, "both"), ("741-c", 741, 744, "door", False, 30, "both"), ("1049-d", 1049, 1050.5, "door", True, 14, "entry"), ("1104-e", 1104, 1107, "door", False, 26, "both"), ("1246-f", 1246, 1248, "record", True, 1, "entry")]
+EVENTS = [("613-a", 613, 616, "door", True, 24, "entry"), ("622-g", 622, 742, "check", False, 24, "both"), ("668-b", 668, 670, "motion", False, 20, "both"), ("741-c", 741, 744, "door", False, 30, "both"), ("1049-d", 1049, 1050.5, "door", True, 14, "entry"), ("1104-e", 1104, 1107, "door", False, 26, "both"), ("1246-f", 1246, 1248, "record", True, 1, "entry")]
 
 
 def info():
@@ -55,8 +58,26 @@ def events(day=0):
     out = []
     for name, a, b, why, home, n, cams in EVENTS:
         photos = [[int((ts(a, day) + (ts(b, day) - ts(a, day)) * k / n) * 1000), "up" if cams == "both" and k % 3 == 2 else "entry"] for k in range(n)]
-        out.append({"id": name, "start": ts(a, day), "end": ts(b, day), "reason": why, "home": home, "guard": False, "photos": photos})
+        out.append({"id": name, "start": ts(a, day), "end": ts(b, day), "reason": why, "home": home, "guard": False, "photos": photos, "video": videos(day) if name == "1104-e" else []})
     return out
+
+
+FILM = {}  # camera: pieces. The invented pictures as a real H.264 video
+
+
+def film():
+    folder = tempfile.mkdtemp()
+    for cam, kind in (("entry", "door"), ("up", "up")):
+        for k in range(10):
+            open(f"{folder}/{kind}{k}.jpg", "wb").write(state["photos"][f"{kind}{k}"])
+        out = subprocess.run([shutil.which("ffmpeg"), "-loglevel", "error", "-framerate", "1/2", "-i", f"{folder}/{kind}%d.jpg", "-vf", "scale=640:360,fps=15", "-c:v", "libx264", "-preset", "ultrafast", "-g", "30", "-pix_fmt", "yuv420p", "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "pipe:1"], capture_output=True, check=True).stdout
+        FILM[cam] = Cutter().feed(out)
+
+
+# This event has video of both cameras, with a hole of 10 seconds at the entry, and begins 8 seconds before the door
+def videos(day=0):
+    at = int(ts(1104, day) * 1000) - 8000
+    return [[at + round(p.start * 1000) + (10000 if p.start >= 10 else 0), "entry", round(p.seconds * 1000)] for p in FILM.get("entry", [])] + [[at + 6000 + round(p.start * 1000), "up", round(p.seconds * 1000)] for p in FILM.get("up", [])[:3]]
 
 
 def rows(spans, on="on", off="off", start=None, attrs=None):
@@ -99,8 +120,12 @@ async def ws(request):
 
 async def photo(request):
     event, name = request.match_info["event"], request.match_info["name"]
-    ms, cam = name.removesuffix(".hap").split("_", 1)
     e = next(e for e in events() if e["id"] == event)
+    if name.endswith(".hav"):
+        ms, cam, long = name.removesuffix(".hav").split("_")
+        k = [v[0] for v in e["video"] if v[1] == cam].index(int(ms)); state["pieces"] = state.get("pieces", 0) + 1
+        return web.Response(body=encrypt(state["public"], FILM[cam][k].data, f"{event}|{ms}|{cam}|{long}"))
+    ms, cam = name.removesuffix(".hap").split("_", 1)
     k = [str(p[0]) for p in e["photos"]].index(ms)
     if event == "668-b" and k == 5:
         return web.Response(status=404)
@@ -201,49 +226,65 @@ async def main():
                     if path != "/blank":
                         await until("window.p&&p.info", "the page starts")
                 await cdp("Page.enable"); await cdp("Runtime.enable"); await cdp("Browser.grantPermissions", permissions=["clipboardReadWrite", "clipboardSanitizedWrite"])
-                await size(1440, 1000); await go("/blank"); await run(SCENES); check("pictures drawn", len(state["photos"]), 30)
+                await size(1440, 1000); await go("/blank"); await run(SCENES); check("pictures drawn", len(state["photos"]), 30); film()
                 # No key: a user who is no admin, then the owner
                 await go("/?plain"); check("no admin: cannot make a key", await run("return !q('[data-k=make]')&&txt('.keybox').includes('administrator')"))
                 await go("/"); await shot("key_new", 1440, 1000); await run("q('[data-k=make]').click()"); await until("q('.keybox textarea')", "a new key")
                 await run("q('[data-k=use]').click()"); await asyncio.sleep(.2); check("not without the tick", (await run("return txt('.bad')"), state["set"]), ("Save the key first, then tick the box", []))
                 await run("q('.bad').hidden=true"); await run("window.keep=q('.keybox textarea').value;q('.keybox textarea').value='home-activity-1.(your key appears here)'"); await shot("key_save", 1440, 1000); text = await run("q('.keybox textarea').value=keep;return keep")
-                await run("q('.keybox input').click();q('[data-k=use]').click()"); await until("q('.pic img')&&q('.pic img').naturalWidth", "first photo")
+                await run("q('.keybox input').click();q('[data-k=use]').click()"); await until("q('.pic img').naturalWidth", "first photo")
                 check("only the public part is sent", (len(state["set"]), sorted(state["set"][0]), text.split(".")[1] in json.dumps(state["set"])), (1, ["public", "type"], False))
                 check("the key cannot be read out of the browser", await run("const k=await (await import('/page/keys.js')).saved();return [k.priv.extractable,await crypto.subtle.exportKey('jwk',k.priv).then(()=>'out',()=>'no')]"), [False, 'no']); check("the field is gone", await run("return !q('.keybox textarea')"))
-                check("browser add-ons leave the colours", await run("return !!document.querySelector('meta[name=darkreader-lock]')&&getComputedStyle(p).colorScheme==='dark'")); check("photo of the newest event", await run("return [txt('.what'),txt('.cnt'),q('.pic img').naturalWidth]"), ["Started by hand", "1 / 1", 1280])
-                check("door without photos is told", await run("return p.day.list.some((e)=>e.kind==='door'&&e.sub==='No photos')")); check("history without reduced data", state["asked"]["minimal_response"], False)
-                await run("[...p.shadowRoot.querySelectorAll('.ev')].find((b)=>b.textContent.includes('Nobody home')&&b.textContent.includes('Door')).click()"); await until("txt('.stamp').startsWith('Entry · 18:24')", "event by a click")
-                await run("q('.pos').value=12;q('.pos').dispatchEvent(new Event('input'))"); await until("txt('.cnt')==='13 / 18'&&txt('.stamp').startsWith('Entry · 18:26')", "slider"); await asyncio.sleep(.3); await shot("computer", 1440, 1000); await shot("computer_full", 1440, 1000, True); await size(1440, 1000)
-                await run("p.pick(p.day.list.find((e)=>e.id==='668-b'))"); await run("q('.pos').value=5;q('.pos').dispatchEvent(new Event('input'))"); await asyncio.sleep(.2); check("two cameras, one shown", await run("return [...p.shadowRoot.querySelectorAll('.cams button')].map((b)=>b.textContent+b.getAttribute('aria-pressed'))"), ["Entry 14true", "Upstairs 6false"]); check("count of one camera", await run("return txt('.cnt')"), "6 / 14")
-                before = await run("return p.at"); await run("q('[data-c=up]').click()"); await until("txt('.stamp').startsWith('Upstairs')", "the other camera"); check("at the same moment", abs(await run("return p.at") - before) < 13); check("its own count", await run("return txt('.cnt').endsWith('/ 6')"))
-                await run("q('.pos').value=1;q('.pos').dispatchEvent(new Event('input'))"); await until("txt('.pic').includes('not there any more')", "lost photo is told")
-                await run("q('[data-c=entry]').click();q('.pos').value=4;q('.pos').dispatchEvent(new Event('input'))"); await until("txt('.pic').includes('damaged')", "changed photo is refused"); await run("q('.pos').value=5;q('.pos').dispatchEvent(new Event('input'))"); await until("q('.pic img')", "the next one is fine")
-                await run("p.pick(p.day.list.find((e)=>e.id==='1049-d'));q('.play').click()"); await until("txt('.cnt')==='14 / 14'&&!p.run", "plays to the end and stops")
+                check("browser add-ons leave the colours", await run("return !!document.querySelector('meta[name=darkreader-lock]')&&getComputedStyle(p).colorScheme==='dark'")); check("photo of the newest event", await run("return [txt('.what'),txt('.cnt'),q('.pic img').naturalWidth]"), ["Started by hand", "0:00 / 0:01", 1280])
+                check("door without photos is told", await run("return p.day.list.some((e)=>e.kind==='door'&&e.sub==='Not recorded')")); check("history without reduced data", state["asked"]["minimal_response"], False)
+                await run("[...p.shadowRoot.querySelectorAll('.ev.rec')].find((b)=>b.textContent.includes('Nobody home')&&b.textContent.includes('Door')).click()"); await until("txt('.stamp').startsWith('Entry · 18:23:52 · video')&&!q('.pic video').hidden&&q('.pic video').videoWidth===640", "video begins before the door")
+                check("what there is", await run("return [txt('.ev.rec.on .b1'),txt('.ev.rec.on .b2'),txt('.cnt'),[...p.shadowRoot.querySelectorAll('.cams button')].map((b)=>b.querySelector('b').textContent+' '+b.querySelector('small').textContent+' '+b.getAttribute('aria-pressed'))]"), ["0:20", "26", "0:00 / 3:01", ["Entry video + photos true", "Upstairs video + photos false"]])
+                # The film shows another picture every 2 seconds: compare what is seen with the time that is told
+                seen = "const f=q('.pic video'),c=document.createElement('canvas');c.width=64;c.height=36;const g=c.getContext('2d');g.drawImage(f,0,0,64,36);const d=g.getImageData(0,0,64,36).data;let h=0;for(let i=0;i<d.length;i+=4)h=(h*31+(d[i]>>4)*9+(d[i+1]>>4)*3+(d[i+2]>>4))%1000003;return h"
+                one = await run(seen); await run("return p.player.seek(p.player.t+4500)"); two = await run(seen); await run("return p.player.seek(p.player.range()[0])"); check("a jump shows another picture, and back the first one", (one != two, await run(seen) == one), (True, True))
+                await run("p.player.zoomOut();p.player.speed=1;q('.spd').textContent='1×';q('.play').click()"); await asyncio.sleep(2.2); a = await run("return [p.player.t-p.player.range()[0],q('.pic video').currentTime*1000,!!p.player.run,state=q('.play').getAttribute('aria-label')]"); check("it plays, one second in one second", (1200 < a[0] < 2600, abs(a[0] - a[1]) < 200, a[2], a[3]), (True, True, True, 'Stop'))
+                await run("for(let i=0;i<3;i++)q('.spd').click()"); check("speed", await run("return [txt('.spd'),q('.pic video').playbackRate]"), ["8×", 8]); await until("p.player.t-p.player.range()[0]>21000", "over the hole"); await until("!q('.pic img').hidden&&q('.pic video').hidden", "after the video the photos go on"); await until("!p.player.run", "and it stops at the end"); await run("q('.spd').click()"); check("speed again", await run("return txt('.spd')"), "1×")
+                before = await run("p.player.seek(p.player.range()[0]+9000);return p.at"); await run("q('[data-c=up]').click()"); await until("txt('.stamp').startsWith('Upstairs')&&txt('.stamp').includes('video')", "the other camera"); check("at the same moment", abs(await run("return p.at") - before) < .5); await run("q('[data-c=entry]').click()"); await until("txt('.stamp').startsWith('Entry')", "and back")
+                await run("const r=q('.scrub').getBoundingClientRect(),e=(n)=>q('.scrub').dispatchEvent(new PointerEvent(n,{clientX:r.left+r.width*.5,clientY:r.top+20,pointerId:1,bubbles:true}));e('pointerdown');e('pointerup')"); await until("txt('.cnt').startsWith('1:3')&&txt('.stamp').includes('18:25')&&txt('.stamp').includes('photo')", "the bar"); await run("return p.player.seek(p.player.range()[0]+9000)"); await asyncio.sleep(.6); await shot("computer", 1440, 1000); await shot("computer_full", 1440, 1000, True); await size(1440, 1000)
+                # Keys, zoom, large
+                await run("p.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowLeft',bubbles:true}))"); await asyncio.sleep(.3); check("5 seconds back", await run("return Math.round((p.player.t-p.player.range()[0])/1000)"), 4)
+                tap = "const r=q('.pic').getBoundingClientRect(),e=(n)=>q('.pic').dispatchEvent(new PointerEvent(n,{clientX:r.left+r.width*.5,clientY:r.top+r.height*.5,pointerId:1,bubbles:true}));"
+                await run(tap + "e('pointerdown');e('pointerup');e('pointerdown');e('pointerup')"); check("two taps: closer", await run("return [q('.pic').classList.contains('big'),getComputedStyle(q('.pic video')).transform.startsWith('matrix(3')]"), [True, True]); await run(tap + "e('pointerdown');e('pointerup');e('pointerdown');e('pointerup')"); check("and back", await run("return q('.pic').classList.contains('big')"), False)
+                await run(tap + "e('pointerdown');e('pointerup')"); await until("p.player.run", "one tap plays"); await run("p.player.stop()"); await run("q('.full').click()"); await asyncio.sleep(.5); await shot("large", 1440, 900); check("large", await run("return q('.pic').getBoundingClientRect().height>600")); await run("if(document.fullscreenElement)await document.exitFullscreen();else q('.full').click()"); await asyncio.sleep(.3); check("and small again", await run("return q('.now').classList.contains('all')"), False); await size(1440, 1000)
+                # Take it along
+                saved = base64.b64decode(await run("const f=await p.player.save(true);window.nm=f.name;return await new Promise((ok)=>{const r=new FileReader();r.onload=()=>ok(r.result.split(',')[1]);r.readAsDataURL(f)})")); file = tempfile.mktemp(suffix=".mp4"); open(file, "wb").write(saved)
+                o = subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-show_entries", "stream=nb_read_frames,duration", "-of", "csv=p=0", file], capture_output=True, text=True); check("the saved video", (await run("return nm"), o.stdout.strip().strip(","), o.stderr), (f"home-{NOW:%Y-%m-%d}-182352-entry.mp4", "30.000000,300", "")); check("the saved photo", await run("const f=await p.player.save(false);return [f.type,f.size>5000]"), ["image/jpeg", True])
+                # Photos only
+                await run("p.pick(p.day.list.find((e)=>e.id==='668-b'))"); await asyncio.sleep(.2); check("no video, no button for it", await run("return q('[data-k=video]').hidden")); await run("p.player.use('up')"); await run("return p.player.seek(p.cur.event.photos[5][0])"); check("lost photo is told", await run("return txt('.none').includes('not there any more')"))
+                await run("return p.player.use('entry')"); await run("return p.player.seek(p.cur.event.photos[6][0])"); check("changed photo is refused", await run("return txt('.none').includes('damaged')")); await run("return p.player.seek(p.cur.event.photos[7][0])"); check("the next one is fine", await run("return q('.none').hidden&&!q('.pic img').hidden"))
                 # An event that still goes on gets more photos while it plays. The old photo stays until the next one is ready
-                await run("window.gone=0;const o=new MutationObserver(()=>{if(!q('.pic img')||!q('.pic img').naturalWidth)gone++});o.observe(q('.pic'),{childList:true,subtree:true});const e=p.cur.event,all=e.photos;e.photos=all.slice(0,5);q('.play').click();setTimeout(()=>{e.photos=all},500)"); await until("txt('.cnt')==='14 / 14'&&!p.run", "plays the photos that came later too"); check("never an empty picture", await run("return gone"), 0)
+                await run("p.pick(p.day.list.find((e)=>e.id==='1049-d'));window.gone=0;const o=new MutationObserver(()=>{if(!q('.pic img').naturalWidth)gone++});await new Promise(r=>setTimeout(r,300));o.observe(q('.pic'),{childList:true,subtree:true});p.player.speed=4;const e=p.cur.event,all=e.photos;e.photos=all.slice(0,5);q('.play').click();setTimeout(()=>{e.photos=all},300)"); await until("!p.player.run&&p.player.t===p.cur.event.photos[13][0]", "plays the photos that came later too"); check("never an empty picture", await run("return gone"), 0); await run("p.player.speed=1")
+                await run("q('.then').click()"); check("next recording", await run("return p.cur.id"), "1104-e"); await run("q('.was').click()"); check("and the one before", await run("return p.cur.id"), "1049-d")
+                check("movements stand together", await run("return [p.shadowRoot.querySelectorAll('.ev.many').length>0,p.shadowRoot.querySelectorAll('.ev.rec').length]"), [True, 7]); check('the regular photos are one line', await run("const e=p.day.list.find((e)=>e.id==='622-g');return [e.title,e.sub]"), ['Check photos', 'Every 10 minutes']); n = await run("return p.shadowRoot.querySelectorAll('.ev').length"); await run("q('.ev.many').click()"); check("and open by a tap", await run("return p.shadowRoot.querySelectorAll('.ev').length") > n); await run("q('.ev.many').click()")
+                check("while nobody was home", await run("return [...p.shadowRoot.querySelectorAll('.gone button')].map((b)=>b.textContent)"), ["Nobody home 17:35–18:251 recording · door opened 1×", "Nobody home 10:18–12:232 recordings · door opened 1×"])
                 for f, n in (("photo", 6), ("door", 5), ("away", 5)):
                     await run(f"q('[data-f={f}]').click()"); print("   filter", f, await run("return txt('.lh')"))
-                    if f == "photo": check("filter photos", await run("return txt('.lh')"), "6 events")
-                    if f == "door": check("filter doors", await run("return txt('.lh')"), "5 events")
+                    if f == "photo": check("filter photos", await run("return txt('.lh')"), "6 recordings")
+                    if f == "door": check("filter doors", await run("return txt('.lh')"), "4 recordings")
                 await run("q('[data-f=all]').click();const r=q('.lanes').getBoundingClientRect();q('.lanes').dispatchEvent(new MouseEvent('click',{clientX:r.left+p.scale.x(%f)}))" % ts(669)); check("a click on the day opens the event", await run("return p.cur.id"), "668-b")
                 await run("q('[data-s=record]').click();q('[data-s=guard]').click()"); await asyncio.sleep(.3); check("buttons", [c[2]["entity_id"] for c in state["calls"]], ["switch.general_home_activity_record", "switch.general_home_activity_guard"])
-                await run("p.hass=make(true,{'switch.general_home_activity_record':{state:'on',attributes:{}},'binary_sensor.general_home_activity_watching':{state:'on',attributes:{failing:['camera.entry']}}})"); check("state", await run("return txt('.state')"), "All open cameras take photos now · no photo from Entry"); await run("p.hass=make(true)")
+                await run("p.hass=make(true,{'switch.general_home_activity_record':{state:'on',attributes:{}},'binary_sensor.general_home_activity_watching':{state:'on',attributes:{failing:['camera.entry']}}})"); check("state", await run("return txt('.state')"), "All open cameras record now · no photo from Entry"); await run("p.hass=make(true)")
                 await run("q('.prev').click()"); await until("txt('.list').includes('Nothing here')", "an empty day"); await shot("empty", 1440, 1000); await run("q('.next').click()"); await until("p.day&&p.day.list.length>5", "back to today")
                 # Reload: still open. Lock: gone. The same key again, a wrong one, a damaged one
-                await go("/"); await until("q('.pic img')", "still open after a reload"); await run("q('.lk').click()"); await until("txt('.pic').includes('locked')", "locked"); check("the key is gone from the browser", await run("return (await (await import('/page/keys.js')).saved())===undefined"))
+                await go("/"); await until("q('.pic img').naturalWidth&&!q('.pic img').hidden", "still open after a reload"); await run("q('.lk').click()"); await until("txt('.pic').includes('Locked')", "locked"); check("the key is gone from the browser", await run("return (await (await import('/page/keys.js')).saved())===undefined"))
                 await go("/"); check("asks for the key again", await run("return txt('.keybox h2')"), "Photos are locked")
                 await run("q('.keybox textarea').value='home-activity-1.abc.def';q('[data-k=paste]').click()"); await until("txt('.bad').includes('not complete')", "damaged key"); await run("const k=await (await import('/page/keys.js')).create();q('.keybox textarea').value=k.text;q('[data-k=paste]').click()"); await until("txt('.bad').includes('another key')", "wrong key")
-                await run("q('[data-k=skip]').click()"); await until("txt('.pic').includes('photos, locked')||txt('.pic').includes('No photos')", "goes on without photos")
-                await size(390, 844); await go("/"); await shot("phone_locked", 390, 844); await run(f"q('.keybox textarea').value='  '+{json.dumps(text)}.replace('.','.\\n')+' ';q('[data-k=paste]').click()"); await until("q('.pic img')", "a key with line breaks opens"); await run("p.pick(p.day.list.find((e)=>e.id==='741-c'))"); await run("q('.pos').value=9;q('.pos').dispatchEvent(new Event('input'))"); await asyncio.sleep(.6); await shot("phone", 390, 844, True)
-                await go("/"); check("foot without a cloud", await run("return txt('.foot')"), "Photos are kept for 14 days and take 412 MB now")
+                await run("q('[data-k=skip]').click()"); await until("txt('.pic').includes('Locked')||txt('.pic').includes('Not recorded')", "goes on without photos")
+                await size(390, 844); await go("/"); await shot("phone_locked", 390, 844); await run(f"q('.keybox textarea').value='  '+{json.dumps(text)}.replace('.','.\\n')+' ';q('[data-k=paste]').click()"); await until("q('.pic img').naturalWidth&&!q('.pic img').hidden", "a key with line breaks opens"); await run("p.pick(p.day.list.find((e)=>e.id==='741-c'))"); await run("p.player.stop()"); await asyncio.sleep(.6); await shot("phone", 390, 844, True)
+                await go("/"); check("foot without a cloud", await run("return txt('.foot')"), "Recordings are kept for 14 days and take 412 MB now")
                 for n, want in ((0, "all of them are in the cloud"), (1, "1 file waits here for the cloud"), (7, "7 files wait here for the cloud")):
-                    state["cloud"] = {"fine": not n, "waiting": n}; await go("/"); await until("txt('.foot').length>9", "foot"); check("foot", await run("return txt('.foot')"), "Photos are kept for 14 days · " + want)
+                    state["cloud"] = {"fine": not n, "waiting": n, "sent": 1234000000, "limit": 9e9, "full": False}; await go("/"); await until("txt('.foot').length>9", "foot"); check("foot", await run("return txt('.foot')"), "Recordings are kept for 14 days · " + want + ", 1.2 GB of 9.0 GB")
                 state["cloud"] = None
                 # The key is lost: a new one. The old photo stays closed, a new one opens
-                await size(1440, 1000); await go("/"); await run("q('.lk').click()"); await until("q('.pic').textContent.includes('locked')", "locked again"); await go("/?plain"); check("no admin: cannot replace the key", await run("return !q('[data-k=lost]')&&!!q('[data-k=paste]')"))
+                await size(1440, 1000); await go("/"); await run("q('.lk').click()"); await until("q('.pic').textContent.includes('Locked')", "locked again"); await go("/?plain"); check("no admin: cannot replace the key", await run("return !q('[data-k=lost]')&&!!q('[data-k=paste]')"))
                 await go("/"); await run("q('[data-k=lost]').click()"); await shot("key_lost", 1440, 1000); n = len(state["set"]); check("only a question so far", n, 1); await run("q('[data-k=back]').click()"); check("back", await run("return txt('.keybox h2')"), "Photos are locked")
-                old = state["public"]; await run("q('[data-k=lost]').click();q('[data-k=make]').click()"); await until("q('.keybox textarea')", "the new key"); check("still the old key before the tick", state["public"] == old); await run("q('.keybox input').click();q('[data-k=use]').click()"); await until("q('.pic img')", "new photos open with the new key"); check("replaced", (len(state["set"]), state["set"][-1].get("replace"), state["public"] != old), (2, True, True))
-                new, state["public"] = state["public"], old; await run("p.photos.clear();p.pick(p.day.list.find((e)=>e.id==='741-c'))"); await until("txt('.pic').includes('another key')", "an old photo says so"); state["public"] = new
+                old = state["public"]; await run("q('[data-k=lost]').click();q('[data-k=make]').click()"); await until("q('.keybox textarea')", "the new key"); check("still the old key before the tick", state["public"] == old); await run("q('.keybox input').click();q('[data-k=use]').click()"); await until("q('.pic img').naturalWidth&&!q('.pic img').hidden", "new photos open with the new key"); check("replaced", (len(state["set"]), state["set"][-1].get("replace"), state["public"] != old), (2, True, True))
+                new, state["public"] = state["public"], old; await run("p.files.clear();p.player.close();p.pick(p.day.list.find((e)=>e.id==='741-c'))"); await until("txt('.pic').includes('another key')", "an old photo says so"); state["public"] = new
                 state["broken"] = True; await size(1440, 1000); await cdp("Page.navigate", url=f"http://localhost:{port}/"); await asyncio.sleep(1); check("integration not running", "not running" in (await run("return txt('.state')")))
                 check("no errors in the page", errors, []); task.cancel()
     finally:
