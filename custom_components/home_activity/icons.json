@@ -1,0 +1,5 @@
+{
+  "services": {
+    "report": {"service": "mdi:clipboard-text-clock-outline"}
+  }
+}

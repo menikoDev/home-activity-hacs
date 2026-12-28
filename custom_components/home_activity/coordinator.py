@@ -10,6 +10,7 @@ from collections.abc import Callable, Coroutine
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from homeassistant.components.ffmpeg import get_ffmpeg_manager
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import EVENT_HOMEASSISTANT_STOP
 from homeassistant.core import CALLBACK_TYPE, Event, HomeAssistant, callback
@@ -21,18 +22,19 @@ from homeassistant.helpers.start import async_at_started
 from homeassistant.helpers.storage import Store as Settings
 from homeassistant.util import dt as dt_util, slugify
 
-from . import rules
+from . import report, rules
 from .const import (
-    CARD_EVERY, CONF_ASLEEP, CONF_AWAY, CONF_BUCKET, CONF_CLOSED, CONF_DAYS, CONF_DOOR, CONF_ENDPOINT, CONF_ENTRY, CONF_HOME, CONF_KEY,
-    CONF_MOTION, CONF_RECORD, CONF_SECRET, CONF_SIZE, CONF_WATCHED, DEFAULTS, DOMAIN, ENTITIES, EVENT_ENDED, EVENT_STARTED, FOLDER, LISTS,
-    MIN_FREE_MB, QUEUE_TIMEOUT, SEND_TIMEOUT,
+    CARD_EVERY, CHECK, CHECK_AGAIN, CHECK_EVERY, CHECK_FIRST, CLOUD_MB, CONF_ASLEEP, CONF_AWAY, CONF_BUCKET, CONF_CLOSED, CONF_DAYS, CONF_DOOR, CONF_ENDPOINT, CONF_ENTRY, CONF_HOME, CONF_KEY,
+    CONF_MOTION, CONF_RECORD, CONF_SECRET, CONF_SIZE, CONF_STREAMS, CONF_WATCHED, CONF_ZONES, DEFAULTS, DOMAIN, ENTITIES, EVENT_ENDED, EVENT_STARTED, FOLDER, LISTS,
+    MIN_FREE_MB, QUEUE_TIMEOUT, SEND_TIMEOUT, VIDEO_PART,
 )
 from .cloud import Cloud, CloudConflict, CloudError
 from .crypto import encrypt, key_id, read_public
 from .index import Index
 from .session import Session
 from .source import Source
-from .store import CARDS, PHOTO, Record, Store, photo_name
+from .store import CARDS, Record, Store, photo_name, video_name
+from .video import Video
 
 _LOGGER = logging.getLogger(__name__)
 SIGNAL = f"{DOMAIN}_update"
@@ -48,11 +50,21 @@ class Coordinator:
         self.index = Index()
         self.session = Session()
         self.record: Record | None = None
+        # The regular photos of one watch and one day, and when each camera took its last one
+        self.check: Record | None = None
+        self._checked: dict[str, float] = {}
         self.public: bytes | None = None
         self.enabled, self.guard, self.recording_until = True, False, 0.0
         self._settings: Settings[dict] = Settings(hass, 1, DOMAIN)
         self._cameras = list(dict.fromkeys(filter(None, [self.options.get(CONF_ENTRY), *self.options[CONF_AWAY]])))
         self._sources = {camera: Source(hass, camera) for camera in self._cameras}
+        try:
+            binary = get_ffmpeg_manager(hass).binary
+        except ValueError:
+            binary = "ffmpeg"
+        self._videos = {camera: Video(hass, camera, binary, self._piece, (self.options.get(CONF_STREAMS) or {}).get(camera)) for camera in self._cameras}
+        self._zones: dict[str, list[str]] = self.options.get(CONF_ZONES) or {}
+        self._cloud_full = False
         data = entry.data
         self.cloud = Cloud(async_get_clientsession(hass), data[CONF_ENDPOINT], data[CONF_BUCKET], data[CONF_KEY], data[CONF_SECRET]) if data.get(CONF_ENDPOINT) else None
         # Cameras are only a number in the names, because the cloud can read those
@@ -68,6 +80,7 @@ class Coordinator:
         self._disk_full = False
         self.free_mb: float | None = None
         self._ready = False
+        self._up: float | None = None
         self._home_was: bool | None = None
         # The last time every movement counted: from, and until (None: still)
         self.armed_from: float | None = None
@@ -81,6 +94,8 @@ class Coordinator:
         if saved.get("public"):
             self.public = read_public(saved["public"])
         self.numbers = dict(saved.get("cameras", {}))
+        # A restart in between does not make two absences out of one
+        self.armed_from, self.armed_until = saved.get("armed") or (None, None)
         for camera in self._cameras:
             if camera not in self.numbers:
                 self.numbers[camera] = f"c{len(self.numbers) + 1}"
@@ -92,10 +107,11 @@ class Coordinator:
         self._issue("cloud_denied", False)
         if self.cloud:
             self._task(self._uploader())
-        watched = [self.options[CONF_HOME], self.options.get(CONF_DOOR), *self.options[CONF_MOTION], *self.options[CONF_CLOSED]]
+        watched = [self.options[CONF_HOME], self.options.get(CONF_DOOR), *self.options[CONF_MOTION], *self.options[CONF_CLOSED], *self._cameras]
         self._unsubs += [
             async_track_state_change_event(self.hass, [entity for entity in watched if entity], self._changed),
             async_track_time_interval(self.hass, self._hourly, timedelta(hours=1)),
+            async_track_time_interval(self.hass, self.evaluate, timedelta(seconds=30)),
             self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._stopping),
             # Before the start is over the phones and sensors are not there yet and it would look like nobody is home
             async_at_started(self.hass, self._started),
@@ -103,13 +119,25 @@ class Coordinator:
 
     async def _started(self, _hass: HomeAssistant) -> None:
         self._ready = True
+        # Only a real start of Home Assistant, not when the settings were changed
+        if DOMAIN + "_up" not in self.hass.data:
+            self.hass.data[DOMAIN + "_up"] = dt_util.utcnow().timestamp()
+        self._up = self.hass.data[DOMAIN + "_up"]
         self._home_was = self.home
         self.evaluate()
 
     async def _stopping(self, _event: Event) -> None:
         self._ready = False
         self._stop_ticker()
+        self._stop_videos()
         await self._finish(self.session.close(), hurry=True)
+        if self.check:
+            check, self.check = self.check, None
+            await self._end_check(check, hurry=True)
+
+    def _stop_videos(self) -> None:
+        for video in self._videos.values():
+            video.stop()
 
     async def async_stop(self) -> None:
         self._ready = False
@@ -119,7 +147,11 @@ class Coordinator:
             except ValueError:
                 pass  # the listener for the stop has already run
         self._stop_ticker()
+        self._stop_videos()
         await self._finish(self.session.close(), hurry=True)
+        if self.check:
+            check, self.check = self.check, None
+            await self._end_check(check, hurry=True)
 
     # --- what is true now
 
@@ -171,6 +203,33 @@ class Coordinator:
     def failing(self) -> list[str]:
         return [camera for camera in self._cameras if self._sources[camera].failing]
 
+    def near(self, camera: str) -> bool:
+        """Does one of the motion sensors of this camera see somebody? Without a list of its own: any of them."""
+        known = [entity for entity in self._zones.get(camera, []) if entity in self.options[CONF_MOTION]]
+        return any(self.state(entity) == "on" for entity in known or self.options[CONF_MOTION])
+
+    def _wanted(self, now: rules.Now) -> set[str]:
+        return {camera for camera in self._cameras_for(now, rules.wanted) if rules.wanted(now, camera == self.options.get(CONF_ENTRY), self.near(camera))}
+
+    def _film(self, now: rules.Now, stamp: float) -> None:
+        room = not self._cloud_full and not (self.cloud and self.index.size > VIDEO_PART * float(self.options[CONF_SIZE]) * 1e6)
+        ready = self._cameras_for(now, rules.ready) if room else set()
+        film = self.session.filming(stamp, self._cameras_for(now, rules.allowed), now.record) if room and self.record else set()
+        for camera, video in self._videos.items():
+            video.want(camera in ready, camera in film)
+
+    @callback
+    def _piece(self, camera: str, ms: int, length: int, data: bytes) -> None:
+        if self.record is not None and self.public is not None:
+            self._task(self._keep_piece(self.record, ms, self.numbers[camera], length, data))
+
+    async def _keep_piece(self, record: Record, ms: int, camera: str, length: int, data: bytes) -> None:
+        name = video_name(ms, camera, length)
+        secret = await self.hass.async_add_executor_job(encrypt, self.public, data, f"{record.id}|{ms}|{camera}|{length}")
+        if await self._keep(record, name, secret):
+            record.add(name)
+        self._tell()
+
     def _cameras_for(self, now: rules.Now, test: Callable[[rules.Now, bool], bool]) -> set[str]:
         return {
             camera for camera in self._cameras
@@ -198,17 +257,18 @@ class Coordinator:
         watching = now.enabled and rules.armed(now)
         if watching and (self.armed_from is None or self.armed_until is not None):
             self.armed_from, self.armed_until = stamp, None
+            self._save()
         elif not watching and self.armed_from is not None and self.armed_until is None:
             self.armed_until = stamp
-        ended, began = self.session.tick(stamp, why, self._cameras_for(now, rules.wanted) if why else set(), home=now.home, guard=now.guard)
+            self._save()
+        ended, began = self.session.tick(stamp, why, self._wanted(now) if why else set(), home=now.home, guard=now.guard)
+        self._look(stamp, now, watching)
         if ended:
             self._task(self._finish(ended))
         if began:
-            day = dt_util.as_local(dt_util.utc_from_timestamp(stamp))
-            self.record = Record(f"{day:%Y-%m-%d/%H%M%S}-{secrets.token_hex(2)}", stamp, None, began.reason, now.home, now.guard)
-            self.index.add(self.record)
-            self._task(self._begin(self.record))
+            self.record = self._new(stamp, began.reason, now)
             self.hass.bus.async_fire(EVENT_STARTED, {"id": self.record.id, "reason": began.reason, "home": now.home, "guard": now.guard})
+        self._film(now, stamp)
         for camera in self.session.due(stamp, self._cameras_for(now, rules.allowed)):
             source = self._sources[camera]
             if source.ready(stamp) and self.record is not None:
@@ -224,6 +284,40 @@ class Coordinator:
             self._stop_ticker()
         self._tell()
 
+    def _new(self, stamp: float, reason: str, now: rules.Now) -> Record:
+        day = dt_util.as_local(dt_util.utc_from_timestamp(stamp))
+        record = Record(f"{day:%Y-%m-%d/%H%M%S}-{secrets.token_hex(2)}", stamp, None, reason, now.home, now.guard)
+        self.index.add(record)
+        self._task(self._begin(record))
+        return record
+
+    def _look(self, stamp: float, now: rules.Now, watching: bool) -> None:
+        """The regular photo of every camera, also when nothing moves. They stand together, one list for every day."""
+        if self.check and (not watching or not self.check.id.startswith(f"{dt_util.as_local(dt_util.utc_from_timestamp(stamp)):%Y-%m-%d}")):
+            self._task(self._end_check(self.check))
+            self.check = None
+        if not watching:
+            self._checked.clear()
+            return
+        if stamp - self.armed_from < CHECK_FIRST:
+            return
+        for camera in self._cameras_for(now, rules.allowed):
+            source = self._sources[camera]
+            if stamp - self._checked.get(camera, 0) >= CHECK_EVERY and source.ready(stamp):
+                self._checked[camera] = stamp
+                self.check = self.check or self._new(stamp, CHECK, now)
+                self._task(self._shoot_check(source, self.check, stamp))
+
+    async def _shoot_check(self, source: Source, record: Record, stamp: float) -> None:
+        if not await self._shoot(source, record, stamp) and source.entity_id in self._checked:
+            self._checked[source.entity_id] = stamp - CHECK_EVERY + CHECK_AGAIN
+
+    async def _end_check(self, record: Record, hurry: bool = False) -> None:
+        record.end = record.last or record.start
+        await self._card(record)
+        await self._keep_card(record, "end.hap", hurry)
+        self._tell()
+
     async def _begin(self, record: Record) -> None:
         await self._card(record)
         await self._keep_card(record, "start.hap")
@@ -236,18 +330,19 @@ class Coordinator:
             self._ticker()
             self._ticker = None
 
-    async def _shoot(self, source: Source, record: Record, stamp: float) -> None:
+    async def _shoot(self, source: Source, record: Record, stamp: float) -> bool:
         photo = await source.photo(stamp)
         # The entry camera needs seconds for a photo. Somebody may have come home since
         if photo is None or self.public is None or source.entity_id not in self._cameras_for(self.now(), rules.allowed):
-            return
+            return False
         ms, camera = int(dt_util.utcnow().timestamp() * 1000), self.numbers[source.entity_id]
         label = f"{record.id}|{ms}|{camera}"
 
         data = await self.hass.async_add_executor_job(encrypt, self.public, photo, label)
-        if await self._keep(record, photo_name(ms, camera), data):
-            record.photos.append((ms, camera))
+        if kept := await self._keep(record, photo_name(ms, camera), data):
+            record.add(photo_name(ms, camera))
         self._tell()
+        return kept
 
     # --- the cloud, and the disk when there is none or it does not answer
 
@@ -264,20 +359,20 @@ class Coordinator:
                 raise
             else:
                 self._cloud_said(None)
-                await self._arrived(record, name)
+                await self._arrived(record, name, len(data))
                 return True
         try:
             await self.hass.async_add_executor_job(self.store.save, record.id, name, data)
         except OSError as err:
-            _LOGGER.error("A photo could not be saved: %s", err)
+            _LOGGER.error("A file could not be saved: %s", err)
             return False
         record.waiting[name] = len(data)
         self._wake.set()
         return True
 
-    async def _arrived(self, record: Record, name: str) -> None:
-        if match := PHOTO.fullmatch(name):
-            record.cloud.add((int(match[1]), match[2]))
+    async def _arrived(self, record: Record, name: str, size: int) -> None:
+        record.add(name, cloud=True)
+        record.sent += size
         now = dt_util.utcnow().timestamp()
         # A running event writes its card now and then, a finished one at once. After a cut the cloud is asked what it has
         if record is not self.record or now - self._saved.get(record.id, 0) > CARD_EVERY:
@@ -344,7 +439,7 @@ class Coordinator:
                 # The card was sent just before a restart. The first one is as good
             self._cloud_said(None)
             # First the card, then the file: after a power cut in between it is uploaded once more, never forgotten
-            await self._arrived(record, name)
+            await self._arrived(record, name, len(data))
             await self._card(record)
             await self.hass.async_add_executor_job(self.store.forget, record.id, name)
         record.waiting.pop(name, None)
@@ -356,24 +451,25 @@ class Coordinator:
     async def _ask_cloud(self, record: Record) -> None:
         """This event was cut off. The cloud may have photos the card does not know."""
         names = await self.cloud.names(record.id + "/")
-        record.cloud |= {(int(match[1]), match[2]) for name in names if (match := PHOTO.fullmatch(name.rsplit("/", 1)[-1]))}
-        record.photos = sorted({*record.photos, *record.cloud})
-        if record.photos:
-            record.end = max(record.end or 0, record.photos[-1][0] / 1000)
+        for name in names:
+            record.add(name.rsplit("/", 1)[-1], cloud=True)
+        record.photos.sort()
+        record.video.sort()
+        if last := record.last:
+            record.end = max(record.end or 0, last)
         record.sure = True
         await self._card(record)
         if not any(name.endswith("/end.hap") for name in names) and "end.hap" not in record.waiting:
             await self._keep_card(record, "end.hap")
         self._tell()
 
-    async def photo_file(self, record_id: str, name: str) -> bytes | None:
+    async def file(self, record_id: str, name: str) -> bytes | None:
         """One encrypted file, wherever it is. CloudError: the cloud does not answer."""
-        match = PHOTO.fullmatch(name)
         record = next((r for r in self.index.records if r.id == record_id), None)
-        if match is None or record is None:
+        if record is None or not (name in record.waiting or record.in_cloud(name)) or name in CARDS:
             return None
         data = await self.hass.async_add_executor_job(self.store.read, record_id, name)
-        if data is None and self.cloud and (int(match[1]), match[2]) in record.cloud:
+        if data is None and self.cloud and record.in_cloud(name):
             data = await self.cloud.get(f"{record_id}/{name}")
         return data
 
@@ -387,7 +483,7 @@ class Coordinator:
         await self._keep_card(record, "end.hap", hurry)
         self.hass.bus.async_fire(EVENT_ENDED, {
             "id": record.id, "reason": record.reason, "home": record.home, "guard": record.guard,
-            "photos": len(record.photos), "seconds": round(record.end - record.start),
+            "photos": len(record.photos), "video": record.seconds(), "seconds": round(record.end - record.start),
         })
         await self._clean()
         self._tell()
@@ -398,7 +494,7 @@ class Coordinator:
         self._tell()
 
     async def _clean(self) -> None:
-        for record in self.index.expired(dt_util.utcnow().timestamp(), int(self.options[CONF_DAYS]), float("inf") if self.cloud else float(self.options[CONF_SIZE]), self.record):
+        for record in self.index.expired(dt_util.utcnow().timestamp(), int(self.options[CONF_DAYS]), float("inf") if self.cloud else float(self.options[CONF_SIZE]), (self.record, self.check)):
             self.index.remove(record)
             await self.hass.async_add_executor_job(self.store.delete, record.id)
 
@@ -413,6 +509,10 @@ class Coordinator:
         if queue != self._queue_full:
             self._queue_full = queue
             self._issue("queue_full", queue)
+        cloud = self.cloud is not None and self.index.sent > CLOUD_MB * 1e6
+        if cloud != self._cloud_full:
+            self._cloud_full = cloud
+            self._issue("cloud_full", cloud)
         if was != (self._disk_full, self._queue_full):
             # Somebody may be moving right now, and no sensor would tell it again
             self.evaluate()
@@ -430,7 +530,7 @@ class Coordinator:
 
     def _save(self) -> None:
         public = base64.b64encode(self.public).decode() if self.public else None
-        self._settings.async_delay_save(lambda: {"public": public, "enabled": self.enabled, "guard": self.guard, "cameras": self.numbers}, 0)
+        self._settings.async_delay_save(lambda: {"public": public, "enabled": self.enabled, "guard": self.guard, "cameras": self.numbers, "armed": [self.armed_from, self.armed_until]}, 0)
 
     def _tell(self) -> None:
         async_dispatcher_send(self.hass, SIGNAL)
@@ -465,10 +565,83 @@ class Coordinator:
     def absence(self) -> dict:
         """What happened during the last time of watching."""
         if self.armed_from is None:
-            return {"events": 0, "photos": 0}
+            return {"events": 0, "photos": 0, "video": 0}
         end = self.armed_until or float("inf")
-        records = [r for r in self.index.records if self.armed_from <= r.start <= end]
-        return {"events": len(records), "photos": sum(len(r.photos) for r in records)}
+        records = [r for r in self.index.records if self.armed_from <= r.start <= end and r.reason != CHECK]
+        return {"events": len(records), "photos": sum(len(r.photos) for r in records), "video": sum(r.seconds() for r in records)}
+
+    # --- for a message
+
+    @staticmethod
+    def time(stamp: float | None) -> str | None:
+        return dt_util.as_local(dt_util.utc_from_timestamp(stamp)).isoformat(timespec="seconds") if stamp else None
+
+    async def async_report(self, start: datetime | None, end: datetime | None, entities: list[str], openings: list[str], connections: list[str]) -> dict:
+        """Was everything as it should be? Without times: the last watch, or the last 24 hours when there was none."""
+        now = dt_util.utcnow().timestamp()
+        until = min(end.timestamp() if end else (self.armed_until or now) if start is None else now, now)
+        since = start.timestamp() if start else self.armed_from or now - 86400
+        since = min(since, until)
+        doors = list(dict.fromkeys(filter(None, [self.options.get(CONF_DOOR), *openings])))
+        motions = self.options[CONF_MOTION]
+        everything = list(dict.fromkeys([*motions, *doors, *self._cameras, *entities, *connections]))
+        history = await self._history(everything, since, until)
+        restarts = (self._up,) if self._up and since <= self._up <= until + report.AFTER else ()
+        rooms: dict[str, list] = {}
+        for entity in motions:
+            rooms.setdefault(self._room(entity), []).append(history.get(entity, []))
+        seen = report.motion(rooms, since, until)
+        lost = []
+        for entity in everything:
+            a, b, away = since, until, entity in self.options[CONF_AWAY] and entity != self.options.get(CONF_ENTRY)
+            if away:
+                # These are off while somebody is home, and need some minutes to wake up
+                if self.armed_from is None:
+                    continue
+                a, b = max(since, self.armed_from + report.WAKE), min(until, self.armed_until or until)
+                if a >= b:
+                    continue
+            line = entity in connections
+            found = report.gaps(history.get(entity, []), a, b, restarts, (*report.LOST, "off") if line else report.LOST)
+            state = self.state(entity)
+            fine = not (found and found[-1][1] >= b) if away else state == "on" if line else state not in MISSING
+            if found or not fine:
+                lost.append({
+                    "entity": entity, "name": self._name(entity), "room": self._room(entity), "now": fine, "line": line, "times": len(found),
+                    "minutes": round(sum(y - x for x, y in found) / 60), "since": self.time(found[-1][0]) if found else None,
+                })
+        opened = []
+        for entity in doors:
+            at = report.times_on(history.get(entity, []), since, until)
+            if at or self.state(entity) == "on":
+                opened.append({"entity": entity, "name": self._name(entity), "room": self._room(entity), "times": [self.time(x) for x in at], "count": len(at), "open": self.state(entity) == "on"})
+        records = [r for r in self.index.records if r.start <= until and (r.end or now) >= since and r.reason != CHECK]
+        checks = {camera: sum(1 for r in self.index.records if r.reason == CHECK for ms, number in r.photos if number == self.numbers[camera] and since <= ms / 1000 <= until) for camera in self._cameras}
+        # Hints of Home Assistant that somebody chose to ignore are not told
+        hints = [issue for issue in ir.async_get(self.hass).issues.values() if issue.active and issue.dismissed_version is None]
+        return {
+            "start": self.time(since), "end": self.time(until), "minutes": round((until - since) / 60),
+            "motion": {"count": sum(item["count"] for item in seen), "rooms": [{**item, "first": self.time(item["first"]), "last": self.time(item["last"])} for item in seen]},
+            "openings": opened, "checked": len(everything), "lost": lost,
+            "checks": [{"camera": self._camera_name(camera), "photos": count} for camera, count in checks.items()],
+            "recordings": len(records), "photos": sum(len(r.photos) for r in records), "video": round(sum(r.seconds() for r in records)),
+            "cameras_failing": [self._name(camera) for camera in self.failing()], "enabled": self.enabled and self.public is not None, "disk_full": self._disk_full or self._queue_full,
+            "cloud": {"fine": self.cloud.fine, "waiting": self.index.waiting, "sent_mb": round(self.index.sent / 1e6), "limit_mb": CLOUD_MB, "full": self._cloud_full} if self.cloud else None,
+            "free_gb": round(self.free_mb / 1000, 1) if self.free_mb is not None else None, "restart": self.time(restarts[0]) if restarts else None,
+            "hints": [{"domain": issue.domain, "id": issue.issue_id, "new": issue.created.timestamp() >= since, "severity": issue.severity.value if issue.severity else None} for issue in hints],
+        }
+
+    async def _history(self, entities: list[str], since: float, until: float) -> dict[str, report.History]:
+        if "recorder" not in self.hass.config.components:
+            return {}
+        # Only here: without the recorder Home Activity works as well, it just has no numbers from before
+        from homeassistant.components.recorder import get_instance, history
+
+        a, b = dt_util.utc_from_timestamp(since), dt_util.utc_from_timestamp(until)
+        rows = await get_instance(self.hass).async_add_executor_job(
+            lambda: history.get_significant_states(self.hass, a, b, entities, significant_changes_only=False, no_attributes=True)
+        )
+        return {entity: [(s.last_updated.timestamp(), s.state) for s in states] for entity, states in rows.items()}
 
     # --- for the page
 
@@ -492,6 +665,9 @@ class Coordinator:
         state = self.hass.states.get(entity_id)
         return state.name if state else entity_id
 
+    def _camera_name(self, camera: str) -> str:
+        return self._room(camera) if camera == self.options.get(CONF_ENTRY) else self._name(camera)
+
     def info(self) -> dict:
         def closed_by(camera: str) -> str | None:
             registry = er.async_get(self.hass)
@@ -506,12 +682,12 @@ class Coordinator:
         return {
             "key": key_id(self.public).hex() if self.public else None, "entities": entities(),
             "enabled": self.enabled, "guard": self.guard, "recording": self.record.id if self.record else None,
-            "disk_full": self._disk_full or self._queue_full, "cloud": {"fine": self.cloud.fine, "waiting": self.index.waiting} if self.cloud else None, "days": int(self.options[CONF_DAYS]), "size": self.index.size,
+            "disk_full": self._disk_full or self._queue_full, "cloud": {"fine": self.cloud.fine, "waiting": self.index.waiting, "sent": self.index.sent, "limit": CLOUD_MB * 1e6, "full": self._cloud_full} if self.cloud else None, "days": int(self.options[CONF_DAYS]), "size": self.index.size,
             "first": self.index.records[0].start if self.index.records else None,
             "home": self.options[CONF_HOME], "door": self.options.get(CONF_DOOR),
             "cameras": [
-                {"entity": camera, "id": self.numbers[camera], "old": camera.split(".", 1)[1], "name": self._room(camera) if camera == self.options.get(CONF_ENTRY) else self._name(camera),
-                 "closed": closed_by(camera), "failing": self._sources[camera].failing} for camera in self._cameras
+                {"entity": camera, "id": self.numbers[camera], "old": camera.split(".", 1)[1], "name": self._camera_name(camera),
+                 "closed": closed_by(camera), "failing": self._sources[camera].failing, "video": self._videos[camera].has, "no_video": self._videos[camera].failing} for camera in self._cameras
             ],
             "motion": [{"entity": entity, "room": self._room(entity)} for entity in self.options[CONF_MOTION]],
             "asleep": [{"entity": entity, "room": self._room(entity)} for entity in self.options[CONF_ASLEEP]],

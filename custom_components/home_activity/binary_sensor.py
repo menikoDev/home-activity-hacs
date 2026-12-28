@@ -30,4 +30,4 @@ class Watching(ActivityEntity, BinarySensorEntity):
     @property
     def extra_state_attributes(self) -> dict:
         """Which cameras can see now, which gave no photo lately, and what happened during the last watch."""
-        return {"ready": self.coordinator.ready(), "failing": self.coordinator.failing(), **self.coordinator.absence()}
+        return {"since": self.coordinator.time(self.coordinator.armed_from), "until": self.coordinator.time(self.coordinator.armed_until), "ready": self.coordinator.ready(), "failing": self.coordinator.failing(), **self.coordinator.absence()}

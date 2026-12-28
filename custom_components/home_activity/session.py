@@ -66,6 +66,13 @@ class Session:
             if camera in allowed and now - seen <= TAIL and now - event.shot.get(camera, float("-inf")) >= every - 0.05
         ]
 
+    def filming(self, now: float, allowed: set[str], record: bool) -> set[str]:
+        """Cameras whose video belongs to the event. As long as photos come every few seconds, by hand for the whole time."""
+        event = self.event
+        if event is None or not (record or now < event.fast_until):
+            return set()
+        return {camera for camera, seen in event.seen.items() if camera in allowed and now - seen <= TAIL}
+
     def close(self) -> Event | None:
         event, self.event = self.event, None
         return event

@@ -13,6 +13,11 @@ class Index:
         return sum(record.size for record in self.records)
 
     @property
+    def sent(self) -> int:
+        """Bytes in the cloud."""
+        return sum(record.sent for record in self.records)
+
+    @property
     def waiting(self) -> int:
         """Files on this disk."""
         return sum(len(record.waiting) for record in self.records)
@@ -35,14 +40,14 @@ class Index:
         """Events that touch this time, oldest first. An event without an end is still running."""
         return [r.as_dict() for r in self.records if r.start < end and (now if r.end is None else r.end) >= start]
 
-    def expired(self, now: float, days: int, max_mb: float, keep: Record | None = None) -> list[Record]:
-        """What has to go: older than the limit, then the oldest until the size fits. Never the running event."""
-        old = [r for r in self.records if r is not keep and (r.end or r.start) < now - days * 86400]
+    def expired(self, now: float, days: int, max_mb: float, keep: tuple[Record | None, ...] = ()) -> list[Record]:
+        """What has to go: older than the limit, then the oldest until the size fits. Never a running one."""
+        old = [r for r in self.records if r not in keep and (r.end or r.start) < now - days * 86400]
         size = self.size - sum(r.size for r in old)
         for record in self.records:
             if size <= max_mb * 1e6:
                 break
-            if record is keep or record in old:
+            if record in keep or record in old:
                 continue
             old.append(record)
             size -= record.size

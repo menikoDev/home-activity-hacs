@@ -13,6 +13,12 @@ CONF_WATCHED = "watched"
 CONF_DAYS = "keep_days"
 CONF_SIZE = "max_size_mb"
 CONF_RECORD = "record_minutes"
+# {camera: [motion sensors]}. A camera that is not in it reacts to all of them
+CONF_ZONES = "zones"
+# While everything is watched every camera takes one photo so often, whether something moves or not
+CHECK, CHECK_EVERY, CHECK_FIRST, CHECK_AGAIN = "check", 600.0, 60.0, 60.0
+# For a camera without a stream of its own: another camera entity of the same device that has one
+CONF_STREAMS = "streams"
 
 # The cloud, all four in entry.data: they are typed once and never shown again
 CONF_ENDPOINT = "endpoint"
@@ -32,6 +38,10 @@ SEND_TIMEOUT = 8
 QUEUE_TIMEOUT = 40
 # While an event runs, its card on the disk is written at most this often
 CARD_EVERY = 15
+# 10 GB are free at Cloudflare. Video stops here, photos go on
+CLOUD_MB = 9000
+# Video may take this part of the space for files that wait, the rest is for photos
+VIDEO_PART = 0.7
 EVENT_STARTED = "home_activity_started"
 EVENT_ENDED = "home_activity_ended"
 

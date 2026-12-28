@@ -47,5 +47,12 @@ def allowed(now: Now, entry: bool) -> bool:
     return now.enabled and (entry or armed(now) or now.record)
 
 
-def wanted(now: Now, entry: bool) -> bool:
-    return allowed(now, entry) and reason(now) is not None
+def wanted(now: Now, entry: bool, near: bool = True) -> bool:
+    """near: one of the motion sensors of this camera sees somebody. A door or the button wants every camera."""
+    why = reason(now)
+    return allowed(now, entry) and why is not None and (why != MOTION or near)
+
+
+def ready(now: Now, entry: bool) -> bool:
+    """Keep the last seconds in memory, so that a video begins before the event. Never while people are at home."""
+    return armed(now) and allowed(now, entry)

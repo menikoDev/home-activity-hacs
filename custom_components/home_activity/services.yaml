@@ -1,0 +1,24 @@
+report:
+  fields:
+    start:
+      selector:
+        datetime:
+    end:
+      selector:
+        datetime:
+    openings:
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor
+    entities:
+      selector:
+        entity:
+          multiple: true
+    connections:
+      selector:
+        entity:
+          multiple: true
+          filter:
+            - domain: binary_sensor

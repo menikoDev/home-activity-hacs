@@ -6,7 +6,9 @@ import voluptuous as vol
 
 from homeassistant.components import websocket_api
 from homeassistant.components.http import HomeAssistantView
-from homeassistant.core import HomeAssistant, callback
+from homeassistant.core import HomeAssistant, ServiceCall, SupportsResponse, callback
+from homeassistant.exceptions import ServiceValidationError
+from homeassistant.helpers import config_validation as cv
 from homeassistant.util import dt as dt_util
 
 from .cloud import CloudError
@@ -29,7 +31,7 @@ class PhotoView(HomeAssistantView):
     async def get(self, request: web.Request, day: str, event: str, name: str) -> web.StreamResponse:
         mgr = _coordinator(self.hass)
         try:
-            data = await mgr.photo_file(f"{day}/{event}", name) if mgr else None
+            data = await mgr.file(f"{day}/{event}", name) if mgr else None
         except CloudError:
             return web.Response(status=502)
         if data is None:
@@ -72,8 +74,24 @@ def ws_set_key(hass, connection, msg) -> None:
     connection.send_result(msg["id"], mgr.info())
 
 
+REPORT = vol.Schema({
+    vol.Optional("start"): cv.datetime, vol.Optional("end"): cv.datetime,
+    vol.Optional("entities", default=[]): cv.entity_ids, vol.Optional("openings", default=[]): cv.entity_ids,
+    vol.Optional("connections", default=[]): cv.entity_ids,
+})
+
+
+async def _report(call: ServiceCall) -> dict:
+    if (mgr := _coordinator(call.hass)) is None:
+        raise ServiceValidationError("Home Activity is not running")
+    # Without a time zone it is the time of the home
+    start, end = (dt_util.as_utc(call.data[key]) if key in call.data else None for key in ("start", "end"))
+    return await mgr.async_report(start, end, call.data["entities"], call.data["openings"], call.data["connections"])
+
+
 @callback
 def async_register(hass: HomeAssistant) -> None:
+    hass.services.async_register(DOMAIN, "report", _report, schema=REPORT, supports_response=SupportsResponse.ONLY)
     hass.http.register_view(PhotoView(hass))
     for command in (ws_info, ws_events, ws_set_key):
         websocket_api.async_register_command(hass, command)
