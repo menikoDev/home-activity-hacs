@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.8.0] - 2026-12-28
+
+### Added
+
+- Two rows in the day: Cloud and This disk. The cloud grows with everything that comes, what came just then is bright. The disk shows only what waits for the cloud: it grows while the cloud does not answer and shrinks with every file that gets there. Both have one scale. The pointer tells how much, and which cameras it was.
+- Every recording tells its megabytes, and the open one how much came from which camera. Recordings from before this version know only their whole size.
+
+## [0.7.1] - 2026-12-28
+
+### Fixed
+
+- In an event longer than 5 minutes a camera that saw somebody only later gave photos and no video. Now every camera has 5 minutes of its own, from its first motion and again after a pause of two minutes.
+
 ## [0.7.0] - 2026-12-28
 
 ### Added
