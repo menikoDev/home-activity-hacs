@@ -1,20 +1,50 @@
-// The day as lanes: rooms, sleep, the door, the cameras. Returns an SVG and its scale.
+// One timeline for the whole day, like in a video editor: the day in small, then a track with pictures for every camera, then the rooms.
 import { esc, hm } from './words.js';
-const H = 26;
-export function draw(day, W, now) {
-  const small = W < 500, l = small ? 92 : 118, x = (t) => l + (Math.max(day.start, Math.min(day.end, t)) - day.start) / (day.end - day.start) * (W - l - 6);
-  const rows = [...day.lanes.map((r) => r.name), 'Entry door'], y0 = rows.length * H + 30, h = y0 + day.cams.length * H + 26, cut = (t) => esc(t.length > (small ? 12 : 16) ? t.slice(0, small ? 11 : 15) + '…' : t);
-  const bar = (a, b, y, c, z) => { const w = Math.max(3, x(b) - x(a)); return `<rect x="${Math.min(x(a), W - 6 - w).toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${z}" rx="${Math.min(3, w / 2).toFixed(1)}" fill="${c}"/>`; };
-  let o = day.away.map(([a, b]) => `<rect x="${x(a).toFixed(1)}" y="0" width="${Math.max(1, x(b) - x(a)).toFixed(1)}" height="${h - 22}" fill="#46557f" opacity=".45"/>`).join('');
-  // By the clock, so that the days with 23 and 25 hours are right
-  for (let k = small ? 6 : 3; k <= 24; k += small ? 6 : 3) { const d = new Date(day.start * 1000); d.setHours(k); const t = d / 1000; o += `<path stroke="rgba(255,255,255,.09)" d="M${x(t).toFixed(1)} 0v${h - 22}"/><text x="${x(t).toFixed(1)}" y="${h - 5}" text-anchor="${k === 24 ? 'end' : 'middle'}">${k === 24 ? '24:00' : hm(t)}</text>`; }
-  rows.forEach((n, j) => {
-    const y = j * H; o += `<text class="n" x="0" y="${y + 17}">${cut(n)}</text>`;
-    if (j === rows.length - 1) { day.door.forEach(([a, b]) => { o += bar(a, b, y + 5, '#ff9d7a', 14); }); day.shot.forEach((e) => { o += bar(e.a, e.b, y + 21, '#ffd36b', 4); }); return; }
-    day.lanes[j].list.forEach(([a, b]) => { o += bar(a, b, y + 5, '#6ea8f5', 14); }); day.sleep.filter((s) => s.room === n).forEach((s) => { o += bar(s.a, s.b, y + 8, '#c9a2ff', 8); });
-  });
-  o += `<text class="n" x="0" y="${y0 - 8}" style="font-weight:500">Cameras</text>`;
-  day.cams.forEach((c, k) => { const y = y0 + k * H; o += `<text x="0" y="${y + 16}">${cut(c.name)}</text>`; c.list.forEach(([a, b]) => { o += bar(a, b, y + 6, '#5fd0b5', 10); }); });
-  if (now < day.end) o += `<rect x="${x(now).toFixed(1)}" y="0" width="${Math.max(0, W - 6 - x(now)).toFixed(1)}" height="${h - 22}" fill="#141c38" opacity=".55"/>`;
-  return { x, l, W, h, at: (p) => day.start + (p - l) / (W - l - 6) * (day.end - day.start), svg: `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img" aria-label="Motion and sleep in every room, the entry door, and when the cameras were on, over the day">${o}<path class="cu" stroke="#fff" stroke-width="2"/></svg>` };
+import { inside } from './day.js';
+const GAP = 4, OV = 40, RULE = 24, TR = 62, CLIP = 50, H = 24;
+export const C = { motion: '#6ea8f5', rec: '#ffd36b', door: '#ff9d7a', sleep: '#c9a2ff', cam: '#5fd0b5', away: '#46557f' };
+
+// Hours or minutes that fit, by the clock, so that the days with 23 and 25 hours are right
+export function ticks(day, a, b, width, room = 62) {
+  const step = [1, 5, 15, 30, 60, 180, 360].find((m) => width / ((b - a) / 60 / m) >= room) || 360, out = [];
+  for (let k = step; k <= 1440; k += step) { const d = new Date(day * 1000); d.setMinutes(k); const t = d / 1000; if (t > a && t <= b) out.push([t, k === 1440 ? '24:00' : hm(t)]); }
+  return out;
+}
+// Recordings of one camera as clips. Those that would cover each other share one picture. Returns [{ left, width, events, cover }]
+export function clips(events, x, l, R, tw) {
+  const G = []; for (const e of [...events].sort((p, q) => p.from - q.from)) { const g = G[G.length - 1]; if (g && x(e.from) - x(g.events[0].from) < tw + GAP) g.events.push(e); else G.push({ events: [e] }); }
+  while (G.length > 1 && G.length * (tw + GAP) - GAP > R - l) { const g = G.pop(); G[G.length - 1].events.push(...g.events); }
+  let end = l; for (const g of G) { g.left = Math.max(end, Math.min(R - tw, x(g.events[0].from))); end = g.left + tw + GAP; }
+  // The last ones may have been pushed over the edge: back again
+  let top = R + GAP; for (const g of [...G].reverse()) { g.left = Math.max(l, Math.min(g.left, top - GAP - tw)); const E = g.events, w = x(E[E.length - 1].b) - g.left; g.width = Math.max(tw, Math.min(w, top - GAP - g.left)); top = g.left; g.cover = E.find((e) => e.door && e.away) || E.find((e) => e.away) || E.find((e) => e.door) || E[E.length - 1]; }
+  return G;
+}
+// view: [from, to], rooms: show them, tracks: [{ id, name, list (when it was on), events }]
+export function draw(day, view, W, tracks, rooms, now) {
+  const small = W < 500, l = small ? 70 : 118, R = W - 6, [a, b] = view, whole = [day.start, day.end], cut = (t, n = small ? 9 : 16) => esc(t.length > n ? t.slice(0, n - 1) + '…' : t);
+  const scale = ([p, q]) => (t) => l + (Math.max(p, Math.min(q, t)) - p) / (q - p) * (R - l), x = scale(view), X = scale(whole);
+  const bars = (f, [p, q], list, y, h, c, r = 2, o = 1) => list.filter(([s, e]) => e >= p && s <= q).map(([s, e]) => { const w = Math.max(3, f(e) - f(s)); return `<rect x="${Math.min(f(s), R - w).toFixed(1)}" y="${y}" width="${w.toFixed(1)}" height="${h}" rx="${Math.min(r, w / 2).toFixed(1)}" fill="${c}" opacity="${o}"/>`; }).join('');
+  const rows = rooms ? day.lanes : [], y0 = OV + 8 + RULE, y1 = y0 + tracks.length * TR, h = y1 + (rows.length ? (rows.length + 1) * H + 6 : 0) + 2, sleep = day.sleep.map((s) => [s.a, s.b]);
+  // The day in small, always all of it
+  let o = `<text class="n" x="0" y="${OV / 2 + 5}">${small ? 'Day' : 'Whole day'}</text><rect x="${l}" width="${R - l}" height="${OV}" rx="7" fill="#141c38"/>` + bars(X, whole, day.away, 0, OV, C.away, 6, .8) + bars(X, whole, sleep, 5, 6, C.sleep, 3) + bars(X, whole, day.lanes.flatMap((r) => r.list), 16, 10, C.motion) + bars(X, whole, day.door, 2, OV - 4, C.door, 1) + bars(X, whole, day.shot.map((e) => [e.a, e.b]), OV - 9, 6, C.rec);
+  // Under the tracks: nobody home, and what has not happened yet
+  o += `<g transform="translate(0 ${OV + 8})">` + bars(x, view, day.away, RULE, h - y0, C.away, 0, .4) + '</g>';
+  ticks(day.start, a, b, R - l).forEach(([t, n]) => { const p = x(t); o += `<path stroke="rgba(255,255,255,.1)" d="M${p.toFixed(1)} ${y0 - 4}V${h}"/><text x="${p.toFixed(1)}" y="${y0 - 9}" text-anchor="${p > R - 18 ? 'end' : 'middle'}">${n}</text>`; });
+  const out = [];
+  tracks.forEach((c, k) => { const y = y0 + k * TR; o += `<rect x="${l}" y="${y}" width="${R - l}" height="${TR - 4}" rx="6" fill="#141c38" opacity=".6"/>` + bars(x, view, c.list, y + TR - 8, 4, C.cam); const E = c.events.filter((e) => e.b >= a && e.a <= b), G = clips(E, x, l, R, small ? 66 : 88); o += bars(x, view, E.map((e) => [e.from, e.b]), y, 3, C.rec, 1); out.push({ ...c, y: y + 4, clips: G }); });
+  if (rows.length) { o += `<text class="n" x="0" y="${y1 + 17}" style="font-weight:500">Rooms</text>`; }
+  rows.forEach((r, j) => { const y = y1 + H + j * H; o += `<text x="0" y="${y + 13}">${cut(r.name)}</text>` + bars(x, view, r.list, y + 3, 12, C.motion, 3) + bars(x, view, day.sleep.filter((s) => s.room === r.name).map((s) => [s.a, s.b]), y + 5, 8, C.sleep, 3); });
+  // A door open for a moment is a line, a longer time is a light band
+  day.door.forEach((d) => { const wide = x(d[1]) - x(d[0]) > 8; o += bars(x, view, [d], y0 - 5, wide ? 4 : h - y0 + 5, C.door, 0, wide ? 1 : .55) + (wide ? bars(x, view, [d], y0, h - y0, C.door, 0, .14) : ''); });
+  if (now < b) o += `<rect x="${x(now).toFixed(1)}" y="${y0}" width="${(R - x(now)).toFixed(1)}" height="${h - y0}" fill="#1f2a4d" opacity=".7"/>`; if (now < day.end) o += `<rect x="${X(now).toFixed(1)}" width="${(R - X(now)).toFixed(1)}" height="${OV}" rx="7" fill="#1f2a4d" opacity=".7"/>`;
+  if (a > day.start || b < day.end) o += `<rect class="win" x="${X(a).toFixed(1)}" y="1" width="${Math.max(8, X(b) - X(a)).toFixed(1)}" height="${OV - 2}" rx="6" fill="rgba(255,255,255,.12)" stroke="#fff" stroke-width="2"/>`;
+  const label = (g) => (g.events.length > 1 ? `${g.events.length} recordings, ${hm(g.events[0].a)} to ${hm(g.events[g.events.length - 1].a)}` : `${hm(g.cover.a)} ${g.cover.title}`);
+  const html = out.map((c, k) => `<button type="button" class="tn" data-c="${esc(c.id)}" style="top:${c.y}px;height:${CLIP}px;width:${l - 8}px"${c.id ? '' : ' disabled'}>${small ? '' : `<i>${k + 1}</i>`}${cut(c.name, small ? 9 : 26)}</button>` + c.clips.map((g, i) => { const n = Math.max(1, Math.round(g.width / 88)); return `<button type="button" class="clip${g.events.some((e) => e.door) ? ' dr' : ''}" data-t="${k}" data-g="${i}" style="left:${g.left.toFixed(1)}px;top:${c.y}px;width:${g.width.toFixed(1)}px;height:${CLIP}px" aria-label="${esc(c.name + ', ' + label(g))}">${'<span></span>'.repeat(n)}<small>${g.events.length > 1 ? g.events.length + '×' : hm(g.cover.a)}</small></button>`; }).join('')).join('');
+  return { l, W, h, x, X, view, tracks: out, top: y0, over: OV, at: (p) => a + Math.max(0, Math.min(1, (p - l) / (R - l))) * (b - a), day: (p) => day.start + Math.max(0, Math.min(1, (p - l) / (R - l))) * (day.end - day.start),
+    html: `<svg viewBox="0 0 ${W} ${h}" height="${h}" role="img" aria-label="The day: motion, sleep, the entry door, nobody home, and the recordings of every camera">${o}</svg>${html}<div class="ph" style="top:${OV + 8}px;height:${h - OV - 8}px"><b></b></div><div class="po" style="height:${OV}px"></div>` };
+}
+// What was going on at one moment, in words
+export function moment(day, t) {
+  if (t > day.now) return 'Not yet'; const R = day.lanes.filter((l) => inside(l.list, t)).map((l) => l.name), Z = [...new Set(day.sleep.filter((s) => t >= s.a && t <= s.b).map((s) => s.room))];
+  return [R.length ? 'Motion: ' + R.join(', ') : '', Z.length ? 'Asleep: ' + Z.join(', ') : '', inside(day.door, t) ? 'Entry door open' : '', inside(day.away, t) ? 'Nobody home' : ''].filter(Boolean).join(' · ') || 'Quiet';
 }

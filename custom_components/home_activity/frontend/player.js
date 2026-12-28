@@ -4,9 +4,9 @@ import { join } from './mp4.js';
 import { clock, esc, hms } from './words.js';
 const SPEEDS = [1, 2, 4, 8];
 export class Player {
-  // names(camera), moved(milliseconds), ran(playing)
+  // names(camera), moved(milliseconds), ran(playing), ended()
   constructor($, files, hooks) {
-    this.$ = $; this.files = files; this.on = hooks; this.event = null; this.cam = ''; this.t = 0; this.speed = 1; this.turn = 0; this.zoom = null; this.v = $('.pic video');
+    this.$ = $; this.files = files; this.on = hooks; this.event = null; this.cam = ''; this.t = 0; this.speed = 1; this.turn = 0; this.zoom = null; this.mode = 'auto'; this.v = $('.pic video');
     const S = $('.scrub'), go = (e) => { const r = S.getBoundingClientRect(), [a, b] = this.range(); this.seek(a + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (b - a)); };
     S.addEventListener('pointerdown', (e) => { if (!this.event) return; this.was = !!this.run; this.stop(); try { S.setPointerCapture(e.pointerId); } catch (x) { /* it was lifted already */ } this.drag = true; go(e); }); S.addEventListener('pointermove', (e) => { if (this.drag) go(e); });
     for (const n of ['pointerup', 'pointercancel']) S.addEventListener(n, () => { if (this.drag) { this.drag = false; if (this.was) this.play(); } });
@@ -20,15 +20,21 @@ export class Player {
   }
   pick() { const T = this.tracks(); if (!T.has(this.cam)) this.cam = [...T].sort((a, b) => b[1].video.length - a[1].video.length || b[1].photos.length - a[1].photos.length).map((x) => x[0])[0] || ''; }
   get track() { return this.tracks().get(this.cam) || { photos: [], video: [] }; }
-  get films() { return this.bad === this.cam ? [] : this.track.video; }
+  // auto: video, and photos where there is none. video: jumps over the rest. photo: only the pictures. What a camera does not have falls back to auto
+  get way() { const T = this.track; return this.mode === 'video' && (!T.video.length || this.bad === this.cam) || this.mode === 'photo' && !T.photos.length ? 'auto' : this.mode; }
+  get films() { return this.bad === this.cam || this.way === 'photo' ? [] : this.track.video; }
+  view(mode) { const play = !!this.run; this.stop(); this.mode = mode; this.bar(); return this.seek(this.t).then(() => { if (play) this.play(); }); }
   range() { const L = [...this.tracks().values()], a = Math.min(...L.flatMap((x) => [...x.photos.slice(0, 1), ...x.video.slice(0, 1)].map((p) => p[0]))), b = Math.max(...L.flatMap((x) => [...x.photos.slice(-1).map((p) => p[0]), ...x.video.slice(-1).map((p) => p[0] + p[2])])); return a <= b ? [a, Math.max(b, a + 1000)] : [0, 1]; }
   film(t) { return this.films.find((p) => t >= p[0] && t < p[0] + p[2]); }
   near(list, t) { let best = null; for (const x of list) { if (x[0] <= t || !best) best = x; else break; } return best; }
   // The next moment after t at which there is something to see
-  next(t) { const p = this.track.photos.find((x) => x[0] > t), v = this.films.find((x) => x[0] > t); return Math.min(p ? p[0] : Infinity, v ? v[0] : Infinity); }
+  next(t) { const p = this.way === 'video' ? null : this.track.photos.find((x) => x[0] > t), v = this.films.find((x) => x[0] > t); return Math.min(p ? p[0] : Infinity, v ? v[0] : Infinity); }
+
+  // The picture before (-1) or after (1) this moment. In a video a tenth of a second
+  beside(d) { if (this.film(this.t) && !this.v.hidden) return this.t + d * 100; if (d > 0) { const n = this.next(this.t); return n === Infinity ? this.t : n; } const L = this.track.photos.filter((p) => p[0] < this.t); return L.length ? L[L.length - 1][0] : this.range()[0]; }
 
   // --- one moment
-  seek(t) { const [a, b] = this.range(); this.t = Math.max(a, Math.min(b, t)); return this.show(); }
+  seek(t) { const [a, b] = this.range(); this.t = Math.max(a, Math.min(b, t)); if (this.way === 'video' && !this.film(this.t)) this.t = this.films.map((x) => (this.t < x[0] ? x[0] : x[0] + x[2] - 1)).reduce((p, q) => (Math.abs(q - this.t) < Math.abs(p - this.t) ? q : p)); return this.show(); }
   use(cam) { const play = !!this.run; this.stop(); this.shut(); this.cam = cam; this.bar(); return this.show().then(() => { if (play) this.play(); }); }
   say(text) { this.$('.none').textContent = text; this.$('.none').hidden = !text; if (text) { this.v.hidden = true; this.$('.pic img').hidden = true; this.$('.stamp').textContent = ''; } }
   async show() {
@@ -57,7 +63,14 @@ export class Player {
 
   // --- time goes on
   stop() { const was = this.run; this.run = 0; if (was) { this.v.pause(); this.on.ran(false); } }
-  fast() { this.speed = SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length]; this.v.playbackRate = this.speed; if (this.reel) this.reel.speed = this.speed; return this.speed; }
+  done() { this.stop(); this.on.ended(); }
+  fast() { return this.pace(SPEEDS[(SPEEDS.indexOf(this.speed) + 1) % SPEEDS.length]); }
+  // Backwards, picture by picture
+  async back() {
+    if (!this.event) return; this.stop(); const me = this.run = Date.now() + Math.random(); this.on.ran(true); const mine = () => this.run === me && this.v.isConnected;
+    while (mine()) { const at = Date.now(), a = this.range()[0]; if (this.t <= a) return this.stop(); this.t = Math.max(a, this.t - 500 * this.speed); await this.show(); await new Promise((r) => setTimeout(r, Math.max(30, 500 - (Date.now() - at)))); }
+  }
+  pace(n) { this.speed = n; this.v.playbackRate = this.speed; if (this.reel) this.reel.speed = this.speed; return this.speed; }
   async play() {
     if (!this.event) return; const me = this.run = Date.now() + Math.random(), wait = (ms) => new Promise((r) => setTimeout(r, ms)), mine = () => this.run === me && this.v.isConnected; this.on.ran(true);
     const [a, b] = this.range(); if (this.next(this.t) === Infinity && !(this.film(this.t) && this.t < b - 300)) this.t = a;
@@ -67,9 +80,9 @@ export class Player {
         this.v.playbackRate = this.speed; await this.v.play().catch(() => {}); let still = 0, last = -1;
         // The video leads. A hole in it, or its end, gives the lead back
         while (mine() && !this.v.hidden) { await wait(80); if (!mine() || !this.reel) return; const t = this.reel.now; still = t === last ? still + 80 : 0; last = t; this.t = t; if (!this.film(t + 40 * this.speed) || this.v.ended) break; if (still > 12000) { this.stop(); return this.say('The video does not load'); } this.told(); }
-        if (!mine()) return; this.v.pause(); const f = this.film(this.t), n = this.next(f ? f[0] + f[2] - 1 : this.t); if (n === Infinity) return this.stop(); this.t = n; continue;
+        if (!mine()) return; this.v.pause(); const f = this.film(this.t), n = this.next(f ? f[0] + f[2] - 1 : this.t); if (n === Infinity) return this.done(); this.t = n; continue;
       }
-      const n = this.next(this.t); await wait(Math.max(30, 450 / this.speed - (Date.now() - at))); if (!mine()) return; if (n === Infinity) return this.stop(); this.t = n;
+      const n = this.next(this.t); await wait(Math.max(30, 450 / this.speed - (Date.now() - at))); if (!mine()) return; if (n === Infinity) return this.done(); this.t = n;
     }
   }
   told() {
@@ -79,6 +92,7 @@ export class Player {
   // The bar: video, photos, and when the door was open
   bar() {
     const [a, b] = this.range(), w = (x) => ((x - a) / (b - a) * 100).toFixed(2), T = this.track, join1 = T.video.reduce((o, [m, , n]) => { const l = o[o.length - 1]; if (l && m - l[1] < 1500) l[1] = m + n; else o.push([m, m + n]); return o; }, []), clip = (x) => Math.max(a, Math.min(b, x));
+    this.$('.scrub').dataset.m = this.way; this.$('.mode').hidden = !(T.video.length && T.photos.length); this.$('.mode').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x.dataset.m === this.way));
     this.$('.marks').innerHTML = join1.map(([x, y]) => `<i class="mv" style="left:${w(x)}%;width:${w(a + y - x)}%"></i>`).join('') + T.photos.map((p) => `<i class="mp" style="left:${w(p[0])}%"></i>`).join('') + this.spans.map(([x, y]) => [clip(x * 1000), clip(y * 1000)]).filter(([x, y]) => y > x).map(([x, y]) => `<i class="md" style="left:${w(x)}%;width:${w(a + y - x)}%"></i>`).join('');
     this.$('.ends').innerHTML = this.event ? `<span>${hms(a / 1000)}</span><span>${hms(b / 1000)}</span>` : '';
     const C = this.$('.cams'), M = this.tracks(); C.hidden = M.size < 2; const html = M.size < 2 ? '' : [...M].map(([c, x]) => `<button type="button" data-c="${esc(c)}" aria-pressed="${c === this.cam}"><img alt="" hidden><b>${esc(this.on.names(c))}</b><small>${[x.video.length ? 'video' : '', x.photos.length ? 'photos' : ''].filter(Boolean).join(' + ')}</small></button>`).join(''); if (C.was !== html) { C.was = html; C.innerHTML = html; }

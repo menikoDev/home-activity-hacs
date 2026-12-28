@@ -3,28 +3,31 @@ import * as keys from './keys.js';
 import { Files } from './files.js';
 import { Player } from './player.js';
 import { FILTER, build, group, inside, midnight, plusDays, total } from './day.js';
-import { draw } from './lanes.js';
-import { clock, dayName, esc, hm, long, size } from './words.js';
+import { draw, moment } from './lanes.js';
+import { clock, dayName, esc, hm, hms, long, size } from './words.js';
 import { KeyPanel } from './keypanel.js';
 import { STYLE } from './style.js';
 
 const I = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="${d}"/></svg>`;
 const PLAY = I('M8 5v14l11-7z'), STOP = I('M6 5h4v14H6zM14 5h4v14h-4z'), MENU = I('M3 6h18v2H3zM3 11h18v2H3zM3 16h18v2H3z');
-const BACK = I('M6 6h2v12H6zm3.5 6 8.5 6V6z'), NEXT = I('m6 18 8.5-6L6 6zM16 6v12h2V6z'), FULL = I('M5 5h6v2H7v4H5zm8 0h6v6h-2V7h-4zM5 13h2v4h4v2H5zm12 0h2v6h-6v-2h4z'), DOWN = I('M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z'), FILM = I('M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z'), DOOR = I('M19 19V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v14H3v2h18v-2zm-4-6h-2v-2h2z'), DOTS = I('M7 10l5 5 5-5z');
+const BACK = I('M6 6h2v12H6zm3.5 6 8.5 6V6z'), NEXT = I('m6 18 8.5-6L6 6zM16 6v12h2V6z'), FULL = I('M5 5h6v2H7v4H5zm8 0h6v6h-2V7h-4zM5 13h2v4h4v2H5zm12 0h2v6h-6v-2h4z'), DOWN = I('M5 20h14v-2H5zM19 9h-4V3H9v6H5l7 7z'), FILM = I('M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11z'), DOOR = I('M19 19V5a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v14H3v2h18v-2zm-4-6h-2v-2h2z'), KEYB = I('M20 5H4a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2zM5 8h2v2H5zm0 3h2v2H5zm11 6H8v-2h8zm0-4h-2v-2h2zm0-3h-2V8h2zm-3 3h-2v-2h2zm0-3h-2V8h2zm-3 3H8v-2h2zm0-3H8V8h2zm9 3h-2v-2h2zm0-3h-2V8h2z'), DOTS = I('M7 10l5 5 5-5z');
 const SHIELD = I('M12 1 3 5v6c0 5.6 3.8 10.7 9 12 5.2-1.3 9-6.4 9-12V5zm-1.5 16L6.5 13l1.4-1.4 2.6 2.6 6-6 1.4 1.4z'), REC = I('M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z'), CAM = I('M4 5h4l2-2h4l2 2h4a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm8 3a5 5 0 1 0 0 10 5 5 0 0 0 0-10z');
+const KEYS = [['Space', 'play or stop'], ['J K L', 'backwards, stop, forwards. J or L again is faster'], ['← →', '5 seconds. With Shift: to the next picture'], ['↑ ↓', 'newer or older recording'], ['1 2 3', 'camera'], ['V', 'video and photos, only video, only photos'], ['W', 'watch the whole day'], ['+ −', 'zoom the timeline'], ['Z', 'whole day, or this recording'], ['[ ]', 'day before, day after'], ['F', 'full screen'], ['H', 'these keys']];
 const HTML = `<div class="r"><div class="top"><button class="menu" type="button" aria-label="Menu">${MENU}</button><h1>Home Activity</h1><button class="btn q lk" type="button"></button>
 <div class="pick" role="group" aria-label="Day"><button class="prev" type="button" aria-label="Day before">‹</button><span class="day"></span><button class="next" type="button" aria-label="Day after">›</button></div>
 <div class="pick flt" role="group" aria-label="Show"><button type="button" data-f="all">All</button><button type="button" data-f="photo">Recordings</button><button type="button" data-f="door">Doors</button><button type="button" data-f="away">Nobody home</button></div></div>
-<div class="card bar"><p class="state" role="status"></p><button type="button" class="tg" data-s="photos">${CAM}<span>Cameras</span></button><button type="button" class="tg" data-s="guard">${SHIELD}<span>Guard</span></button><button type="button" class="tg rec" data-s="record">${REC}<span>Record now</span></button></div>
+<div class="card bar"><div class="says"><p class="state" role="status"></p><p class="live" hidden></p></div><button type="button" class="tg" data-s="photos">${CAM}<span>Cameras</span></button><button type="button" class="tg" data-s="guard">${SHIELD}<span>Guard</span></button><button type="button" class="tg rec" data-s="record">${REC}<span>Record now</span></button></div>
 <div class="card lock keybox" hidden></div>
 <div class="main"><div class="left"><div class="card now"><div><div class="pic"><video muted playsinline hidden></video><img alt="" hidden><div class="none"></div><div class="stamp"></div></div>
 <div class="scrub" role="slider" tabindex="0" aria-label="Time in this recording" aria-valuemin="0"><div class="marks"></div><div class="head"></div></div><div class="ends"></div>
-<div class="ctl"><button class="was" type="button" aria-label="Recording before">${BACK}</button><button class="play" type="button" aria-label="Play">${PLAY}</button><button class="then" type="button" aria-label="Next recording">${NEXT}</button><output class="cnt"></output>
-<button class="spd" type="button" aria-label="Speed">1×</button><button class="full" type="button" aria-label="Full screen">${FULL}</button></div>
-<div class="cams" role="group" aria-label="Camera" hidden></div></div>
-<div class="about"><b class="what"></b><p class="why"></p><h2>Where, at <span class="at"></span></h2><div class="plan"></div><p class="sum eyes" style="margin:10px 0 0"></p><div class="keep"><button type="button" class="btn q" data-k="photo">${CAM}Save photo</button><button type="button" class="btn q" data-k="video">${DOWN}Save video</button><p class="told dim" role="status"></p></div></div></div>
-<div class="card"><h2>The day</h2><p class="sum total"></p><div class="lanes"></div><div class="key"><span><i style="--c:#6ea8f5"></i>motion</span><span><i style="--c:#ffd36b"></i>recording</span><span><i style="--c:#ff9d7a"></i>door open</span><span><i style="--c:#c9a2ff"></i>asleep</span><span><i style="--c:#5fd0b5"></i>camera on</span><span><i style="--c:#46557f"></i>nobody home</span></div></div></div>
-<div class="card"><h2 class="lh">Events</h2><div class="gone"></div><div class="scroll list"></div></div></div><p class="dim foot"></p></div>`;
+<div class="ctl"><button class="was" type="button" aria-label="Recording before">${BACK}</button><button class="play" type="button" aria-label="Play">${PLAY}</button><button class="then" type="button" aria-label="Next recording">${NEXT}</button><output class="cnt"></output><div class="pick mode" role="group" aria-label="What to show"><button type="button" data-m="auto" title="Video, and photos where there is none">Auto</button><button type="button" data-m="video" title="Only video, the rest is jumped over">Video</button><button type="button" data-m="photo" title="Only photos">Photos</button></div>
+<button class="spd" type="button" aria-label="Speed">1×</button><button class="full" type="button" aria-label="Full screen">${FULL}</button><button class="hlp" type="button" aria-label="Keys">${KEYB}</button></div>
+</div>
+<div class="side"><div class="cams" role="group" aria-label="Camera" hidden></div><div class="about"><b class="what"></b><p class="why"></p><h2>Where, at <span class="at"></span></h2><div class="plan"></div><p class="sum eyes" style="margin:10px 0 0"></p><div class="keep"><button type="button" class="btn q" data-k="photo">${CAM}Save photo</button><button type="button" class="btn q" data-k="video">${DOWN}Save video</button><p class="told dim" role="status"></p></div></div></div></div></div>
+<div class="card ls"><h2 class="lh">Events</h2><div class="gone"></div><div class="scroll list"></div></div>
+<div class="card day1"><div class="dh"><h2>The day</h2><button type="button" class="btn tour">${PLAY}<span></span></button><p class="sum total"></p><button type="button" class="btn q rm" aria-pressed="false">Rooms</button><div class="pick zm" role="group" aria-label="Zoom"><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="all">Whole day</button><button type="button" data-z="in" aria-label="Zoom in">+</button></div></div>
+<div class="lanes"></div><p class="tip" aria-hidden="true"></p><div class="key"><span><i style="--c:#ffd36b"></i>recording</span><span><i style="--c:#5fd0b5"></i>camera on</span><span><i style="--c:#6ea8f5"></i>motion</span><span><i style="--c:#ff9d7a"></i>door open</span><span><i style="--c:#c9a2ff"></i>asleep</span><span><i style="--c:#46557f"></i>nobody home</span></div></div></div>
+<div class="help" hidden><div class="card" role="dialog" aria-label="Keys"><h2>Keys</h2><dl>${KEYS.map(([k, t]) => `<dt>${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${t}</dd>`).join('')}</dl><button type="button" class="btn">Close</button></div></div><p class="dim foot"></p></div>`;
 
 class HomeActivityPage extends HTMLElement {
   constructor() {
@@ -33,26 +36,30 @@ class HomeActivityPage extends HTMLElement {
     this.offset = 0; this.filter = 'all'; this.cur = null; this.at = 0; this.key = null; this.token = 0; this.open = null;
     this.files = new Files(async (path) => { const r = await this._hass.fetchWithAuth('/api/home_activity/photo/' + path); if (!r.ok) throw Error(r.status === 404 ? 'This file is not there any more' : r.status === 502 ? 'The cloud does not answer. Try again later' : 'Home Assistant answered ' + r.status); return r.arrayBuffer(); });
     const $ = (q) => this.shadowRoot.querySelector(q), on = (q, t, f) => $(q).addEventListener(t, f); this.$ = $;
-    this.player = new Player($, this.files, { names: (id) => (this.info.cameras.find((c) => c.id === id || c.old === id) || {}).name || id, moved: (t) => { this.at = t / 1000; this.where(); }, ran: (on) => { const b = $('.play'); b.innerHTML = on ? STOP : PLAY; b.setAttribute('aria-label', on ? 'Stop' : 'Play'); } });
+    this.player = new Player($, this.files, { names: (id) => (this.info.cameras.find((c) => c.id === id || c.old === id) || {}).name || id, moved: (t) => { this.at = t / 1000; this.where(); }, ran: (on) => { const b = $('.play'); b.innerHTML = on ? STOP : PLAY; b.setAttribute('aria-label', on ? 'Stop' : 'Play'); this.touring(); }, ended: () => this.onward() });
     this.keyPanel = new KeyPanel($('.keybox'), async (key, pub, replace) => { if (pub) this.info = await this._hass.callWS({ type: 'home_activity/set_key', public: pub, ...(replace ? { replace: true } : {}) }); await keys.save(key); this.unlock(key); }, () => this.showKey(false));
     on('.menu', 'click', () => this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true })));
     on('.lk', 'click', async () => { if (this.key) { await keys.forget(); this.unlock(null); } else this.showKey(true); });
     on('.prev', 'click', () => this.go(-1)); on('.next', 'click', () => this.go(1));
-    on('.flt', 'click', (e) => { const b = e.target.closest('[data-f]'); if (b) { this.player.stop(); this.filter = b.dataset.f; this.draw(); } });
+    on('.flt', 'click', (e) => { const b = e.target.closest('[data-f]'); if (b) { this.player.stop(); this.tour = false; this.filter = b.dataset.f; this.draw(); } });
     on('.bar', 'click', (e) => { const b = e.target.closest('[data-s]'); if (b && this.info) this._hass.callService('switch', 'toggle', { entity_id: this.info.entities[b.dataset.s] }).catch(() => this.note('Did not work')); });
-    on('.list', 'click', (e) => { const b = e.target.closest('.ev'); if (!b) return; if (b.dataset.g) { this.open = this.open === b.dataset.g ? null : b.dataset.g; return this.list(); } this.pick(this.day.list.find((x) => x.id === b.dataset.id)); if (this.clientWidth < 1051) $('.main').scrollIntoView({ behavior: 'smooth' }); });
+    on('.list', 'click', (e) => { const b = e.target.closest('.ev'); if (!b) return; if (b.dataset.g) { this.open = this.open === b.dataset.g ? null : b.dataset.g; return this.list(); } this.tour = false; this.pick(this.day.list.find((x) => x.id === b.dataset.id)); if (this.clientWidth < 1051) $('.main').scrollIntoView({ behavior: 'smooth' }); });
     on('.play', 'click', () => this.toggle()); on('.was', 'click', () => this.step(1)); on('.then', 'click', () => this.step(-1)); on('.spd', 'click', () => { $('.spd').textContent = this.player.fast() + '×'; }); on('.full', 'click', () => this.full());
     on('.keep', 'click', (e) => { const b = e.target.closest('[data-k]'); if (b) this.save(b.dataset.k === 'video'); }); on('.gone', 'click', (e) => { const b = e.target.closest('[data-id]'); if (b) this.pick(this.day.list.find((x) => x.id === b.dataset.id)); });
-    this.addEventListener('keydown', (e) => { const f = e.composedPath()[0]; if (!this.key || !this.player.event || /^(INPUT|TEXTAREA)$/.test(f.tagName) || e.metaKey || e.ctrlKey || e.altKey) return; const k = e.key; if (k === ' ' && f.tagName !== 'BUTTON') this.toggle(); else if (k === 'ArrowLeft' || k === 'ArrowRight') { this.player.stop(); this.player.seek(this.player.t + (k === 'ArrowLeft' ? -5000 : 5000)); } else if (k === 'ArrowUp' || k === 'ArrowDown') this.step(k === 'ArrowUp' ? -1 : 1); else if (k === 'f') this.full(); else return; e.preventDefault(); });
+    this.keys = (e) => this.key1(e); this.shadowRoot.addEventListener('click', (e) => { const b = e.detail > 0 && e.target.closest && e.target.closest('button'); if (b) b.blur(); });
+    on('.tour', 'click', () => this.watch()); on('.rm', 'click', () => { this.rooms = !this.rooms; try { localStorage.setItem('home-activity-rooms', this.rooms ? '1' : ''); } catch (e) { /* a private window */ } this.timeline(); }); on('.zm', 'click', (e) => { const z = e.target.closest('[data-z]'); if (z) this.zoom(z.dataset.z === 'in' ? .4 : z.dataset.z === 'out' ? 2.5 : 0); });
+    on('.mode', 'click', (e) => { const b = e.target.closest('[data-m]'); if (b) this.how(b.dataset.m); }); on('.hlp', 'click', () => this.help(true)); on('.help', 'click', (e) => { if (e.target === e.currentTarget || e.target.closest('button')) this.help(false); });
+    try { this.player.mode = localStorage.getItem('home-activity-mode') || 'auto'; } catch (e) { /* a private window */ }
+    try { this.rooms = !!localStorage.getItem('home-activity-rooms'); } catch (e) { this.rooms = false; }
     document.addEventListener('fullscreenchange', this.leave = () => { if (!document.fullscreenElement) this.shadowRoot.querySelector('.now').classList.remove('all'); });
-    on('.lanes', 'click', (e) => this.point(e.clientX - $('.lanes').getBoundingClientRect().left));
+    this.hands($('.lanes'));
   }
   set narrow(v) { this.shadowRoot.querySelector('.r').classList.toggle('narrow', !!v); }
   set hass(h) { const first = !this._hass; this._hass = h; if (first && this.isConnected) this.start(); else if (this.info) this.states(); }
   // The page is dark already. Browser add-ons that make pages dark would turn its light buttons black, this mark tells them to leave it. HA's other pages do not get it
   lock(on) { let m = document.head.querySelector('meta[name=darkreader-lock]'); if (on && !m) { m = document.createElement('meta'); m.name = 'darkreader-lock'; document.head.append(m); this.mark = m; } else if (!on && this.mark) { this.mark.remove(); this.mark = null; } }
-  connectedCallback() { this.lock(true); document.addEventListener('fullscreenchange', this.leave); if (this._hass) this.start(); this.sized = new ResizeObserver(() => { if (this.day && this.clientWidth !== this.wide) this.draw(); }); this.sized.observe(this); }
-  disconnectedCallback() { this.lock(false); this.player.close(); document.removeEventListener('fullscreenchange', this.leave); clearInterval(this.fresh); this.sized && this.sized.disconnect(); this.files.clear(); this.token++; }
+  connectedCallback() { this.lock(true); this.tabIndex = -1; window.addEventListener('keydown', this.keys); this.focus({ preventScroll: true }); document.addEventListener('fullscreenchange', this.leave); if (this._hass) this.start(); this.sized = new ResizeObserver(() => { if (this.day && this.clientWidth !== this.wide) this.draw(); }); this.sized.observe(this); }
+  disconnectedCallback() { this.lock(false); window.removeEventListener('keydown', this.keys); this.player.close(); document.removeEventListener('fullscreenchange', this.leave); clearInterval(this.fresh); this.sized && this.sized.disconnect(); this.files.clear(); this.token++; }
   async start() {
     clearInterval(this.fresh); this.fresh = setInterval(() => { if (!document.hidden && this.offset === 0) this.load(true); }, 15000);
     try { this.info = await this._hass.callWS({ type: 'home_activity/info' }); } catch (e) { this.note('Home Activity is not running. Look at Settings, Devices & services'); return; }
@@ -65,13 +72,15 @@ class HomeActivityPage extends HTMLElement {
   states() {
     const S = this._hass.states, on = (e) => (S[e] || {}).state === 'on', E = this.info.entities, w = S[E.watching], bad = (w && w.attributes.failing) || [], home = on(this.info.home), names = this.info.cameras.filter((c) => bad.includes(c.entity)).map((c) => c.name);
     this.$('.bar').querySelectorAll('[data-s]').forEach((b) => { const e = E[b.dataset.s], x = on(e); b.classList.toggle('on', x); b.setAttribute('aria-pressed', x); b.disabled = !S[e] || S[e].state === 'unavailable'; });
+    const r = S[E.recording], film = (r && r.state === 'on' && r.attributes.video) || [], live = this.$('.live');
+    live.hidden = !(r && r.state === 'on'); live.classList.toggle('red', !!film.length); live.textContent = film.length ? 'Video now: ' + this.info.cameras.filter((c) => film.includes(c.entity)).map((c) => c.name).join(', ') : 'No camera records video now, photos only';
     this.note([!this.info.key ? 'No key yet, nothing is recorded' : !on(E.photos) ? 'Cameras are off' : this.info.disk_full ? 'The disk is almost full, recording stopped' : on(E.record) ? 'All open cameras record now' : on(E.recording) ? 'Recording now' : on(E.guard) ? 'Guard is on: every movement is recorded' : home ? 'Somebody is home: only the entry door is recorded' : 'Nobody is home: every movement is recorded', names.length ? 'no photo from ' + names.join(', ') : '', this.info.cloud && this.info.cloud.full ? 'the cloud is almost full, photos only' : ''].filter(Boolean).join(' · '));
   }
-  go(n) { const d = Math.min(0, this.offset + n); if (d === this.offset) return; this.player.stop(); this.offset = d; this.cur = null; this.load(); }
+  go(n) { const d = Math.min(0, this.offset + n); if (d === this.offset) return; this.player.stop(); this.tour = false; this.view = null; this.offset = d; this.cur = null; this.load(); }
   async load(quiet) {
     if (!this.info) return; const token = ++this.token, a = midnight(plusDays(new Date(), this.offset)), start = a / 1000, whole = midnight(plusDays(a, 1)) / 1000, now = Date.now() / 1000;
     if (!quiet) { this.day = null; this.$('.day').textContent = this.offset ? dayName(a) : 'Today'; this.$('.next').disabled = !this.offset; this.$('.prev').disabled = this.offset <= -this.info.days; this.$('.list').innerHTML = '<p class="dim">Loading…</p>'; }
-    const i = this.info, ids = [...new Set([i.home, i.door, ...i.cameras.map((c) => c.closed || c.entity), ...[...i.motion, ...i.asleep, ...i.watched].map((x) => x.entity)].filter(Boolean))], end = Math.min(whole, now);
+    const i = this.info, ids = [...new Set([i.home, i.door, ...i.cameras.map((c) => c.closed || c.power || c.entity), ...[...i.motion, ...i.asleep, ...i.watched].map((x) => x.entity)].filter(Boolean))], end = Math.min(whole, now);
     try {
       const [info, events, hist] = await Promise.all([this._hass.callWS({ type: 'home_activity/info' }), this._hass.callWS({ type: 'home_activity/events', start, end: whole }),
         this._hass.callWS({ type: 'history/history_during_period', start_time: a.toISOString(), end_time: new Date(end * 1000).toISOString(), entity_ids: ids, minimal_response: false, no_attributes: false, significant_changes_only: false }).catch(() => ({}))]);
@@ -82,7 +91,7 @@ class HomeActivityPage extends HTMLElement {
   shown() { return this.day ? this.day.list.filter(FILTER[this.filter]) : []; }
   pick(e, at) { if (!e) return; this.cur = e; this.at = at || e.a; if (e.event) { this.player.stop(); this.player.set(e.event, this.day.door); if (at) this.player.t = at * 1000; } this.draw(); }
   // To the recording before (1) or after (-1), over all that has no picture
-  step(d) { const L = this.shown().filter((e) => this.has(e)), i = L.indexOf(this.cur), n = L[i < 0 ? 0 : i + d]; if (n) this.pick(n); }
+  step(d) { this.tour = false; const L = this.shown().filter((e) => this.has(e)), i = L.indexOf(this.cur), n = L[i < 0 ? 0 : i + d]; if (n) this.pick(n); }
   has(e) { return !!e.event && e.event.photos.length + (e.event.video || []).length > 0; }
   toggle() { if (this.player.run) this.player.stop(); else if (this.key && this.player.event) this.player.play(); }
   full() { const n = this.$('.now'), on = !n.classList.contains('all'); n.classList.toggle('all', on); if (on && n.requestFullscreen) n.requestFullscreen().catch(() => {}); else if (document.fullscreenElement) document.exitFullscreen(); }
@@ -115,9 +124,71 @@ class HomeActivityPage extends HTMLElement {
   draw() {
     if (!this.day || this.$('.main').hidden) return; this.wide = this.clientWidth; this.shadowRoot.querySelectorAll('.flt button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.f === this.filter));
     const D = this.day, some = this.shown(); if (!this.cur || !some.includes(this.cur)) { this.cur = some.find((e) => this.has(e)) || some[0] || null; if (this.cur) this.at = this.cur.a; } this.list();
-    const span = (s) => `${s.room}${s.place ? ', ' + s.place.toLowerCase() : ''} ${hm(s.a)}–${s.b >= D.end ? '24:00' : s.b >= D.now - 2 ? 'now' : hm(s.b)}`, whole = Math.min(D.end, D.now) - D.start;
-    this.$('.total').innerHTML = [D.sleep.length ? 'Asleep: ' + esc(D.sleep.map(span).join(' · ')) : '', D.cams.length ? 'Cameras on: ' + esc(D.cams.map((c) => { const t = total(c.list); return c.name + ' ' + (!t ? 'never' : t >= whole - 300 ? 'all the time' : long(t)); }).join(' · ')) : ''].filter(Boolean).join('<br>');
-    this.scale = draw(D, this.$('.lanes').clientWidth || 600, D.now); this.$('.lanes').innerHTML = this.scale.svg; this.show();
+    const span = (s) => `${s.room}${s.place ? ', ' + s.place.toLowerCase() : ''} ${hm(s.a)}–${s.b >= D.end ? '24:00' : s.b >= D.now - 2 ? 'now' : hm(s.b)}`, away = total(D.away);
+    this.$('.total').textContent = [D.door.length ? `Door opened ${D.door.length}×` : '', away >= 60 ? 'nobody home ' + long(away) : '', D.sleep.length ? 'asleep: ' + D.sleep.map(span).join(', ') : ''].filter(Boolean).join(' · ');
+    this.touring(); this.timeline(); this.show();
+  }
+  timeline() {
+    const D = this.day; if (!D || this.$('.main').hidden) return; const box = this.$('.lanes'), known = new Set(D.cams.map((c) => c.id)), E = this.shown().filter((e) => e.event && this.has(e)), of = (e, id) => e.event.photos.some((p) => p[1] === id) || (e.event.video || []).some((p) => p[1] === id);
+    const old = [...new Set(E.flatMap((e) => [...e.event.photos, ...(e.event.video || [])].map((p) => p[1])))].filter((id) => !known.has(id) && !this.info.cameras.some((c) => c.old === id)), was = (id) => (this.info.cameras.find((c) => c.id === id) || {}).old;
+    const T = [...D.cams, ...old.map((id) => ({ id, name: id, list: [] }))].map((c) => ({ ...c, events: c.id ? E.filter((e) => of(e, c.id) || of(e, was(c.id))) : [] })), s = this.scale = draw(D, this.view || [D.start, D.end], box.clientWidth || 600, T, this.rooms, D.now);
+    this.$('.rm').setAttribute('aria-pressed', this.rooms); this.$('[data-z=all]').disabled = this.$('[data-z=out]').disabled = !this.view;
+    if (box.was !== s.html) { const keep = new Map([...box.querySelectorAll('.clip span')].filter((n) => n.firstChild).map((n) => [n.dataset.p, n.firstChild])); box.was = s.html; box.innerHTML = s.html; this.frames(keep); }
+    this.spot();
+  }
+  // Pictures on the clips. Only what is in view is loaded
+  frames(keep) {
+    if (!this.key) return; const s = this.scale; this.shadowRoot.querySelectorAll('.clip').forEach((b) => {
+      const c = s.tracks[b.dataset.t], g = c.clips[b.dataset.g], N = b.querySelectorAll('span'), was = (this.info.cameras.find((x) => x.id === c.id) || {}).old;
+      N.forEach((n, i) => { const e = N.length > 1 && g.events.length === 1 ? g.events[0] : g.cover, P = e.event.photos.filter((p) => p[1] === c.id || p[1] === was); if (!P.length) { n.innerHTML = FILM; return; }
+        const t = s.at(g.left + g.width * (i + .5) / N.length) * 1000, p = N.length > 1 ? P.reduce((x, y) => (Math.abs(y[0] - t) < Math.abs(x[0] - t) ? y : x)) : P[Math.min(P.length - 1, 1)], id = n.dataset.p = e.id + '|' + p; const k = keep && keep.get(id); if (k) { keep.delete(id); n.append(k); return; }
+        this.files.photo(e.event, p).then((u) => { if (n.isConnected && !n.firstChild) { const m = new Image(); m.alt = ''; m.draggable = false; m.src = u; n.append(m); } }, () => {}); }); });
+  }
+  // The playhead, and which clip is open
+  spot() {
+    const s = this.scale, t = this.at, b = this.$('.ph'); if (!s || !b) return; const [v, w] = s.view, on = !!t && t >= v && t <= w; b.hidden = !on; if (on) { b.style.transform = `translateX(${s.x(t).toFixed(1)}px)`; b.firstChild.textContent = w - v < 7200 ? hms(t) : hm(t); b.classList.toggle('lf', s.x(t) > s.W - 70); } const o = this.$('.po'); o.hidden = !t; o.style.transform = `translateX(${s.X(t).toFixed(1)}px)`;
+    this.shadowRoot.querySelectorAll('.clip').forEach((n) => { const c = s.tracks[n.dataset.t]; n.classList.toggle('on', c.clips[n.dataset.g].events.includes(this.cur)); }); this.shadowRoot.querySelectorAll('.tn').forEach((n) => n.setAttribute('aria-pressed', !!this.player.event && this.alike(n.dataset.c, this.player.cam)));
+  }
+  alike(a, b) { return a === b || this.info.cameras.some((c) => c.id === a && c.old === b); }
+  look(a, b) { const D = this.day, most = D.end - D.start, n = Math.max(120, Math.min(most, b - a)), s = Math.max(D.start, Math.min(D.end - n, (a + b) / 2 - n / 2)); this.view = n >= most - 1 ? null : [s, s + n]; this.timeline(); }
+  zoom(k, at) { const D = this.day; if (!D) return; if (!k) { this.view = null; return this.timeline(); } const [a, b] = this.view || [D.start, D.end], t = at || (this.at >= a && this.at <= b ? this.at : (a + b) / 2), n = (b - a) * k, q = (t - a) / (b - a); this.look(t - n * q, t + n * (1 - q)); }
+  // Mouse and finger on the timeline
+  hands(box) {
+    let drag = null; const tip = this.$('.tip'), at = (e) => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+    box.addEventListener('pointerdown', (e) => { if (!this.scale || e.button > 0) return; const [x, y] = at(e), n = e.target.closest('button'); drag = { x, y, n, over: y < this.scale.over + 4, far: 0 }; if (n) return; try { box.setPointerCapture(e.pointerId); } catch (z) { /* it was lifted already */ } this.player.stop(); this.tour = false; this.slide(drag, x); });
+    box.addEventListener('pointermove', (e) => { const s = this.scale; if (!s) return; const [x, y] = at(e); if (drag && !drag.n) { drag.far = Math.max(drag.far, Math.abs(x - drag.x)); return this.slide(drag, x); } if (e.pointerType !== 'mouse' || x < s.l || !this.day) { tip.classList.remove('on'); return; } const t = y < s.over + 4 ? s.day(x) : s.at(x); tip.textContent = `${hm(t)} · ${moment(this.day, t)}`; tip.classList.add('on'); tip.style.left = Math.max(8, Math.min(box.clientWidth - tip.offsetWidth, x + box.offsetLeft - tip.offsetWidth / 2)) + 'px'; tip.style.top = box.offsetTop - 30 + 'px'; });
+    box.addEventListener('pointerleave', () => tip.classList.remove('on')); box.addEventListener('pointercancel', () => { drag = null; });
+    box.addEventListener('pointerup', (e) => { const d = drag; drag = null; if (d && !d.n && d.x >= this.scale.l && !(d.over && this.view)) this.point(at(e)[0], d.over); });
+    box.addEventListener('click', (e) => { const n = e.target.closest('button'), s = this.scale; if (!n || !s) return; if (n.classList.contains('tn')) return this.camera(n.dataset.c); const c = s.tracks[n.dataset.t], g = c.clips[n.dataset.g], E = g.events; this.player.stop(); this.tour = false;
+      if (E.length > 1) { const a = E[0].from, b = Math.max(...E.map((q) => q.b)), p = Math.max(60, (b - a) * .12), v = this.view || [this.day.start, this.day.end]; if (v[1] - v[0] > (b - a + 2 * p) * 1.3) return this.look(a - p, b + p); }
+      const f = E.length > 1 ? g.cover : E[0], t = e.detail && g.width > 100 ? s.at(at(e)[0]) : 0; this.pick(f, t > f.from && t < f.b ? t : 0); this.camera(c.id); this.player.play(); });
+    box.addEventListener('wheel', (e) => { if (!this.scale || !this.day) return; const [x] = at(e); if (e.ctrlKey || e.metaKey) { e.preventDefault(); this.zoom(Math.exp(e.deltaY * .01), this.scale.at(x)); } else if (this.view && Math.abs(e.deltaX) > Math.abs(e.deltaY)) { e.preventDefault(); const [a, b] = this.view, d = e.deltaX / this.scale.W * (b - a); this.look(a + d, b + d); } }, { passive: false });
+  }
+  // The playhead under the finger: the picture follows where there is one. On the small day the part that is shown moves
+  slide(d, x) {
+    const s = this.scale; if (d.over && this.view) { const t = s.day(x), n = (this.view[1] - this.view[0]) / 2; return this.look(t - n, t + n); } const t = d.over ? s.day(x) : s.at(x); if (x < s.l) return; this.at = t;
+    const e = this.cur && this.cur.event && t >= this.cur.from && t <= this.cur.b ? this.cur : this.shown().find((y) => y.kind === 'photo' && this.has(y) && t >= y.from && t <= y.b); if (!e) { this.where(); return; }
+    if (e !== this.cur) { this.cur = e; this.player.set(e.event, this.day.door); } this.want = t * 1000; if (this.busy) return; this.busy = true; (async () => { try { while (this.want) { const w = this.want; this.want = 0; await this.player.seek(w); } } finally { this.busy = false; } })();
+  }
+  camera(id) { const T = this.player.tracks(), c = [...T.keys()].find((k) => this.alike(id, k)); if (c && c !== this.player.cam) this.player.use(c); this.spot(); }
+  // All recordings of the day, one after the other
+  films() { return this.shown().filter((e) => e.kind === 'photo' && this.has(e)).reverse(); }
+  watch() { const L = this.films(); if (this.tour) { this.tour = false; this.player.stop(); return this.touring(); } if (!L.length || !this.key) return; this.tour = true; if (this.player.speed === 1) this.pace(4); this.pick(L[0]); this.player.play(); }
+  onward() { if (!this.tour) return this.touring(); const L = this.films(), n = L[L.indexOf(this.cur) + 1]; if (!n) { this.tour = false; return this.touring(); } this.pick(n); this.player.play(); }
+  touring() { const L = this.day ? this.films() : [], b = this.$('.tour'), i = L.indexOf(this.cur); b.hidden = !L.length || !this.key; b.classList.toggle('on', !!this.tour); b.innerHTML = `${this.tour ? STOP : PLAY}<span>${this.tour ? `${i + 1} of ${L.length}` : `Watch the day · ${L.length}`}</span>`; }
+  how(m) { try { localStorage.setItem('home-activity-mode', m); } catch (e) { /* a private window */ } this.player.view(m); }
+  pace(n) { this.player.pace(n); this.$('.spd').textContent = n + '×'; }
+  help(on) { this.$('.help').hidden = !on; if (on) this.$('.help button').focus(); else this.focus({ preventScroll: true }); }
+  key1(e) {
+    const f = e.composedPath()[0], P = this.player; if (e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || !this.key || !this.day || this.$('.main').hidden || /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName) || f.isContentEditable) return;
+    // Another part of Home Assistant, a dialog for example, has its own keys
+    if (f !== document.body && f !== document.documentElement && !e.composedPath().includes(this)) return; const k = e.key.length === 1 ? e.key.toLowerCase() : e.key, some = !!P.event, tab = f.tagName === 'BUTTON' && f.matches(':focus-visible');
+    if (!this.$('.help').hidden) { if (k === 'Escape' || k === 'h') { this.help(false); e.preventDefault(); } return; } if ((k === ' ' || k === 'Enter') && tab) return;
+    if (k === 'h') this.help(true); else if (k === 'w') this.watch(); else if (k === '[' || k === ']') this.go(k === '[' ? -1 : 1); else if (k === '+' || k === '=') this.zoom(.4); else if (k === '-') this.zoom(2.5); else if (k === 'z') { if (this.view || !this.cur) this.zoom(0); else { const c = this.cur, p = Math.max(30, (c.b - c.a) * .15); this.look((c.from || c.a) - p, c.b + p); } }
+    else if (k === 'ArrowUp' || k === 'ArrowDown') this.step(k === 'ArrowUp' ? -1 : 1); else if (k === 'Escape' && this.$('.now').classList.contains('all')) this.full(); else if (!some) return;
+    else if (k === ' ') this.toggle(); else if (k === 'k') P.stop(); else if (k === 'l') { const on = P.run && this.way !== 'j'; if (on) this.pace(Math.min(8, P.speed * 2)); else { P.stop(); this.pace(1); P.play(); } this.way = 'l'; } else if (k === 'j') { const on = P.run && this.way === 'j'; if (on) this.pace(Math.min(8, P.speed * 2)); else { P.stop(); this.pace(1); P.back(); } this.way = 'j'; }
+    else if (k === 'ArrowLeft' || k === 'ArrowRight') { const d = k === 'ArrowLeft' ? -1 : 1; P.stop(); P.seek(e.shiftKey ? P.beside(d) : P.t + d * 5000); } else if (k === 'Home' || k === 'End') { P.stop(); P.seek(P.range()[k === 'Home' ? 0 : 1]); } else if (/^[1-9]$/.test(k)) { const c = this.scale.tracks[k - 1]; if (c) this.camera(c.id); } else if (k === 'f') this.full(); else if (k === 'v' && !this.$('.mode').hidden) this.how({ auto: 'video', video: 'photo', photo: 'auto' }[P.way]); else return;
+    e.preventDefault();
   }
   // The recording that is open. While it plays, a fresh list only makes the bar longer
   show() {
@@ -129,9 +200,9 @@ class HomeActivityPage extends HTMLElement {
   where() {
     const D = this.day, t = this.at; if (!D) return; this.$('.at').textContent = t ? hm(t) : '';
     this.$('.plan').innerHTML = D.lanes.map((l) => { const on = inside(l.list, t), z = D.sleep.some((s) => s.room === l.name && t >= s.a && t <= s.b); return `<div class="${z ? 'zz' : on ? 'on' : ''}">${esc(l.name)}${z ? ' · asleep' : on ? ' · motion' : ''}</div>`; }).join('');
-    this.$('.eyes').textContent = 'Cameras on: ' + (D.cams.filter((c) => inside(c.list, t)).map((c) => c.name).join(', ') || 'none'); const c = this.shadowRoot.querySelector('.cu'); if (c && this.scale && t) c.setAttribute('d', `M${this.scale.x(t).toFixed(1)} 0v${this.scale.h - 22}`);
+    this.$('.eyes').textContent = 'Cameras on: ' + (D.cams.filter((c) => inside(c.list, t)).map((c) => c.name).join(', ') || 'none'); if (this.player.run && this.view && t && (t < this.view[0] || t > this.view[1])) { const n = this.view[1] - this.view[0]; this.look(t - n * .1, t + n * .9); } else this.spot();
   }
   // A tap on the day opens the recording there, at this time
-  point(p) { const s = this.scale, L = this.shown(); if (!s || p < s.l || !L.length) return; const t = s.at(p), far = (e) => Math.max(e.a - t, t - e.b, 0) + (e.kind === 'photo' ? 0 : e.event ? 150 : 180), e = L.reduce((a, b) => (far(b) < far(a) ? b : a)); this.pick(e, e.event && t > e.a && t < e.b ? t : 0); }
+  point(p, over) { const s = this.scale, L = this.shown(); if (!s || p < s.l || !L.length) return; const t = over ? s.day(p) : s.at(p), far = (e) => Math.max(e.a - t, t - e.b, 0) + (e.kind === 'photo' ? 0 : e.event ? 150 : 180), e = L.reduce((a, b) => (far(b) < far(a) ? b : a)); this.pick(e, e.event && t > (e.from || e.a) && t < e.b ? t : 0); }
 }
 if (!customElements.get('home-activity-page')) customElements.define('home-activity-page', HomeActivityPage);
