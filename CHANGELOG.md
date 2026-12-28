@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.10.0] - 2026-12-28
+
+### Added
+
+- Full screen shows the picture on all of the screen. The bar, the buttons and the cameras lie over it and go away after three seconds, a movement, a key or a touch brings them back. The first touch only brings them back.
+- In full screen the day can stand under the picture (its button, or the key D), so another recording is one tap away. It stays chosen.
+- A full screen button in the corner of the picture.
+
+### Fixed
+
+- The list of keys was hidden behind the full screen.
+
 ## [0.9.0] - 2026-12-28
 
 ### Added
