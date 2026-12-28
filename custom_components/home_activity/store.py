@@ -7,6 +7,7 @@ in event.json. When the two disagree, the file wins: it is uploaded once more, w
 """
 from __future__ import annotations
 
+from bisect import insort
 import json
 import logging
 import os
@@ -62,7 +63,8 @@ class Record:
         if cloud:
             there.add(what)
         if what not in here:
-            here.append(what)
+            # Several are encrypted at once, and a later one may be ready first
+            insort(here, what)
 
     def in_cloud(self, name: str) -> bool:
         if match := PHOTO.fullmatch(name):

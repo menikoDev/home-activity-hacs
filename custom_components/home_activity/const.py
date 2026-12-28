@@ -31,6 +31,10 @@ DEFAULTS = {CONF_DAYS: 14, CONF_SIZE: 3000, CONF_RECORD: 10}
 
 # Photos stop when less than this is free on the disk
 MIN_FREE_MB = 3000
+# A watch that is switched off and on again within this time goes on
+SAME_WATCH = 120.0
+# After its lens opens a camera needs some seconds for the light, in the dark for night vision. A photo would be black
+LENS_WAKE = 6.0
 # A camera that does not answer in this time gave no photo
 PHOTO_TIMEOUT = 10
 # A new photo waits this long for the cloud, then it goes to the disk. The queue may be slower

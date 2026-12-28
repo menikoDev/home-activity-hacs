@@ -18,6 +18,11 @@ class Recording(ActivityEntity, BinarySensorEntity):
     def is_on(self) -> bool:
         return self.coordinator.record is not None
 
+    @property
+    def extra_state_attributes(self) -> dict:
+        """The cameras whose video belongs to a recording now. A stream that is only kept ready is not one of them."""
+        return {"video": self.coordinator.writing()}
+
 
 class Watching(ActivityEntity, BinarySensorEntity):
     _attr_icon = "mdi:shield-check"

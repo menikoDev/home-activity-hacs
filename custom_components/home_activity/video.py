@@ -20,6 +20,8 @@ from .pieces import Cutter, Piece
 _LOGGER = logging.getLogger(__name__)
 # Seconds before the event that are kept
 BEFORE = 8.0
+# A camera whose last piece is older does not count as filming
+FRESH = 15.0
 # A stream that is silent for so long is started again
 SILENT = 20.0
 FIRST_PAUSE, LONGEST_PAUSE = 2.0, 60.0
@@ -57,6 +59,11 @@ class Video:
     @property
     def failing(self) -> bool:
         return self.fails >= PATIENCE
+
+    @property
+    def writing(self) -> bool:
+        """Video of an event really arrives now, not only: it should."""
+        return self.filming and self.running and dt_util.utcnow().timestamp() * 1000 - self._last < FRESH * 1000
 
     def want(self, run: bool, film: bool) -> None:
         """run: keep the stream open. film: this belongs to an event."""

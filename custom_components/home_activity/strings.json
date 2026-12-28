@@ -12,7 +12,7 @@
           "lens_closed": "Lens closed sensors",
           "motion": "Motion and presence sensors",
           "asleep": "Sleep sensors",
-          "watched": "Cameras without photos (shows only when they were on)",
+          "watched": "Switches of cameras (shows when they were on)",
           "keep_days": "Keep photos for",
           "max_size_mb": "Space for photos",
           "record_minutes": "Record switches itself off after"
@@ -24,7 +24,7 @@
           "lens_closed": "On while the lens of a camera on the same device is covered. That camera is not asked then.",
           "motion": "One for each room. While nobody is home, any of them starts photos.",
           "asleep": "Only for the page.",
-          "watched": "Switches of cameras that cannot give photos. The page shows when they were on.",
+          "watched": "The power switch of a camera. The page shows when it was on. If its name begins with the name of a camera above, both are one line.",
           "max_size_mb": "On this disk. When it is full, the oldest photos go first. With a cloud this is the limit for photos that wait: they are never deleted, new ones stop."
         }
       },
@@ -68,7 +68,7 @@
           "lens_closed": "Lens closed sensors",
           "motion": "Motion and presence sensors",
           "asleep": "Sleep sensors",
-          "watched": "Cameras without photos (shows only when they were on)",
+          "watched": "Switches of cameras (shows when they were on)",
           "keep_days": "Keep photos for",
           "max_size_mb": "Space for photos",
           "record_minutes": "Record switches itself off after"
@@ -80,7 +80,7 @@
           "lens_closed": "On while the lens of a camera on the same device is covered. That camera is not asked then.",
           "motion": "One for each room. While nobody is home, any of them starts photos.",
           "asleep": "Only for the page.",
-          "watched": "Switches of cameras that cannot give photos. The page shows when they were on.",
+          "watched": "The power switch of a camera. The page shows when it was on. If its name begins with the name of a camera above, both are one line.",
           "max_size_mb": "On this disk. When it is full, the oldest photos go first. With a cloud this is the limit for photos that wait: they are never deleted, new ones stop."
         }
       },

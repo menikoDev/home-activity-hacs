@@ -61,11 +61,11 @@ class HomeActivityConfigFlow(ConfigFlow, domain=DOMAIN):
         if user_input is not None:
             data = {key: str(user_input.get(key) or "").strip() for key in (CONF_ENDPOINT, CONF_BUCKET, CONF_KEY, CONF_SECRET)}
             if not data[CONF_ENDPOINT]:
-                return self.async_update_reload_and_abort(entry, data={})
+                return self.async_update_and_abort(entry, data={})
             # The secret is never shown again. An empty field keeps it
             data[CONF_SECRET] = data[CONF_SECRET] or entry.data.get(CONF_SECRET, "")
             if not (error := await self._try(data)):
-                return self.async_update_reload_and_abort(entry, data=data)
+                return self.async_update_and_abort(entry, data=data)
             errors["base"] = error
         old = user_input or entry.data
         text = s.TextSelector()

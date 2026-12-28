@@ -25,8 +25,8 @@ from homeassistant.util import dt as dt_util, slugify
 from . import report, rules
 from .const import (
     CARD_EVERY, CHECK, CHECK_AGAIN, CHECK_EVERY, CHECK_FIRST, CLOUD_MB, CONF_ASLEEP, CONF_AWAY, CONF_BUCKET, CONF_CLOSED, CONF_DAYS, CONF_DOOR, CONF_ENDPOINT, CONF_ENTRY, CONF_HOME, CONF_KEY,
-    CONF_MOTION, CONF_RECORD, CONF_SECRET, CONF_SIZE, CONF_STREAMS, CONF_WATCHED, CONF_ZONES, DEFAULTS, DOMAIN, ENTITIES, EVENT_ENDED, EVENT_STARTED, FOLDER, LISTS,
-    MIN_FREE_MB, QUEUE_TIMEOUT, SEND_TIMEOUT, VIDEO_PART,
+    CONF_MOTION, CONF_RECORD, CONF_SECRET, CONF_SIZE, CONF_STREAMS, CONF_WATCHED, CONF_ZONES, DEFAULTS, DOMAIN, ENTITIES, EVENT_ENDED, EVENT_STARTED, FOLDER, LENS_WAKE, LISTS,
+    MIN_FREE_MB, QUEUE_TIMEOUT, SAME_WATCH, SEND_TIMEOUT, VIDEO_PART,
 )
 from .cloud import Cloud, CloudConflict, CloudError
 from .crypto import encrypt, key_id, read_public
@@ -183,22 +183,30 @@ class Coordinator:
             enabled=self.enabled and self.public is not None and not self._disk_full and not self._queue_full,
         )
 
-    def closed(self, camera: str) -> bool:
-        """A lens cover on the same device says the camera sees nothing. Not known counts as closed."""
+    def _lens(self, camera: str) -> str | None:
+        """The sensor of a lens cover on the same device."""
         registry = er.async_get(self.hass)
         entry = registry.async_get(camera)
         if entry is None or entry.device_id is None:
-            return False
-        for sensor in self.options[CONF_CLOSED]:
-            other = registry.async_get(sensor)
-            if other is not None and other.device_id == entry.device_id and self.state(sensor) != "off":
-                return True
-        return False
+            return None
+        return next((sensor for sensor in self.options[CONF_CLOSED] if (other := registry.async_get(sensor)) and other.device_id == entry.device_id), None)
+
+    def closed(self, camera: str) -> bool:
+        """A closed lens sees nothing. Not known counts as closed."""
+        lens = self._lens(camera)
+        return lens is not None and self.state(lens) != "off"
+
+    def _waking(self, camera: str, stamp: float) -> bool:
+        lens = self.hass.states.get(self._lens(camera) or "")
+        return lens is not None and stamp - lens.last_changed.timestamp() < LENS_WAKE
 
     def ready(self) -> list[str]:
         """Cameras that may look and can see now."""
         now = self.now()
         return [camera for camera in self._cameras if camera in self._cameras_for(now, rules.allowed) and not self._sources[camera].failing]
+
+    def writing(self) -> list[str]:
+        return [camera for camera in self._cameras if self._videos[camera].writing]
 
     def failing(self) -> list[str]:
         return [camera for camera in self._cameras if self._sources[camera].failing]
@@ -256,7 +264,9 @@ class Coordinator:
         why = rules.reason(now)
         watching = now.enabled and rules.armed(now)
         if watching and (self.armed_from is None or self.armed_until is not None):
-            self.armed_from, self.armed_until = stamp, None
+            # Off and on again at once is the same watch: the recording that still runs belongs to it
+            same = self.armed_until is not None and stamp - self.armed_until < SAME_WATCH
+            self.armed_from, self.armed_until = self.armed_from if same else stamp, None
             self._save()
         elif not watching and self.armed_from is not None and self.armed_until is None:
             self.armed_until = stamp
@@ -271,7 +281,7 @@ class Coordinator:
         self._film(now, stamp)
         for camera in self.session.due(stamp, self._cameras_for(now, rules.allowed)):
             source = self._sources[camera]
-            if source.ready(stamp) and self.record is not None:
+            if source.ready(stamp) and self.record is not None and not self._waking(camera, stamp):
                 self.session.event.shot[camera] = stamp
                 self._task(self._shoot(source, self.record, stamp))
         if self.session.event or self.record_now:
@@ -303,7 +313,7 @@ class Coordinator:
             return
         for camera in self._cameras_for(now, rules.allowed):
             source = self._sources[camera]
-            if stamp - self._checked.get(camera, 0) >= CHECK_EVERY and source.ready(stamp):
+            if stamp - self._checked.get(camera, 0) >= CHECK_EVERY and source.ready(stamp) and not self._waking(camera, stamp):
                 self._checked[camera] = stamp
                 self.check = self.check or self._new(stamp, CHECK, now)
                 self._task(self._shoot_check(source, self.check, stamp))
@@ -669,10 +679,13 @@ class Coordinator:
         return self._room(camera) if camera == self.options.get(CONF_ENTRY) else self._name(camera)
 
     def info(self) -> dict:
-        def closed_by(camera: str) -> str | None:
-            registry = er.async_get(self.hass)
-            entry = registry.async_get(camera)
-            return next((s for s in self.options[CONF_CLOSED] if entry and entry.device_id and (o := registry.async_get(s)) and o.device_id == entry.device_id), None)
+        # A camera on a stream address looks ready even without power. The switch that has its name knows better:
+        # "Wyze Camera Power" belongs to "Wyze Camera", and the page draws one line for both
+        power = {}
+        for switch in self.options[CONF_WATCHED]:
+            name = self._name(switch)
+            if fits := [c for c in self._cameras if c not in power and (name == self._name(c) or name.startswith(f"{self._name(c)} "))]:
+                power[max(fits, key=lambda c: len(self._name(c)))] = switch
 
         def entities() -> dict:
             """The user or the area may have changed the names, so the page asks which they are."""
@@ -687,9 +700,9 @@ class Coordinator:
             "home": self.options[CONF_HOME], "door": self.options.get(CONF_DOOR),
             "cameras": [
                 {"entity": camera, "id": self.numbers[camera], "old": camera.split(".", 1)[1], "name": self._camera_name(camera),
-                 "closed": closed_by(camera), "failing": self._sources[camera].failing, "video": self._videos[camera].has, "no_video": self._videos[camera].failing} for camera in self._cameras
+                 "closed": self._lens(camera), "power": power.get(camera), "failing": self._sources[camera].failing, "video": self._videos[camera].has, "no_video": self._videos[camera].failing} for camera in self._cameras
             ],
             "motion": [{"entity": entity, "room": self._room(entity)} for entity in self.options[CONF_MOTION]],
             "asleep": [{"entity": entity, "room": self._room(entity)} for entity in self.options[CONF_ASLEEP]],
-            "watched": [{"entity": entity, "name": self._name(entity)} for entity in self.options[CONF_WATCHED]],
+            "watched": [{"entity": entity, "name": self._name(entity)} for entity in self.options[CONF_WATCHED] if entity not in power.values()],
         }
