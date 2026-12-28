@@ -19,20 +19,19 @@ const HTML = `<div class="r"><div class="top"><button class="menu" type="button"
 <div class="about"><b class="what"></b><p class="why"></p><h2>Where, at <span class="at"></span></h2><div class="plan"></div><p class="sum eyes" style="margin:10px 0 0"></p></div></div>
 <div class="card"><h2>The day</h2><p class="sum total"></p><div class="lanes"></div><div class="key"><span><i style="--c:#6ea8f5"></i>motion</span><span><i style="--c:#ffd36b"></i>photos</span><span><i style="--c:#ff9d7a"></i>door open</span><span><i style="--c:#c9a2ff"></i>asleep</span><span><i style="--c:#5fd0b5"></i>camera on</span><span><i style="--c:#46557f"></i>nobody home</span></div></div></div>
 <div class="card"><h2 class="lh">Events</h2><div class="scroll list"></div></div></div><p class="dim foot"></p></div>`;
-const SWITCH = { photos: 'switch.home_activity_photos', guard: 'switch.home_activity_guard', record: 'switch.home_activity_record' };
 
 class HomeActivityPage extends HTMLElement {
   constructor() {
     super(); this.attachShadow({ mode: 'open' }); this.shadowRoot.innerHTML = `<style>${STYLE}</style>${HTML}`;
     this.offset = 0; this.filter = 'all'; this.cur = null; this.i = 0; this.at = 0; this.key = null; this.token = 0;
-    this.photos = new Photos(async (path) => { const r = await this._hass.fetchWithAuth('/api/home_activity/photo/' + path); if (!r.ok) throw Error(r.status === 404 ? 'This photo is not there any more' : 'Home Assistant answered ' + r.status); return r.arrayBuffer(); });
+    this.photos = new Photos(async (path) => { const r = await this._hass.fetchWithAuth('/api/home_activity/photo/' + path); if (!r.ok) throw Error(r.status === 404 ? 'This photo is not there any more' : r.status === 502 ? 'The cloud does not answer. Try again later' : 'Home Assistant answered ' + r.status); return r.arrayBuffer(); });
     const $ = (q) => this.shadowRoot.querySelector(q), on = (q, t, f) => $(q).addEventListener(t, f); this.$ = $;
     this.panel = new KeyPanel($('.keybox'), async (key, pub, replace) => { if (pub) this.info = await this._hass.callWS({ type: 'home_activity/set_key', public: pub, ...(replace ? { replace: true } : {}) }); await keys.save(key); this.unlock(key); }, () => this.showKey(false));
     on('.menu', 'click', () => this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true })));
     on('.lk', 'click', async () => { if (this.key) { await keys.forget(); this.unlock(null); } else this.showKey(true); });
     on('.prev', 'click', () => this.go(-1)); on('.next', 'click', () => this.go(1));
     on('.flt', 'click', (e) => { const b = e.target.closest('[data-f]'); if (b) { this.stop(); this.filter = b.dataset.f; this.draw(); } });
-    on('.bar', 'click', (e) => { const b = e.target.closest('[data-s]'); if (b) this._hass.callService('switch', 'toggle', { entity_id: SWITCH[b.dataset.s] }).catch(() => this.note('Did not work')); });
+    on('.bar', 'click', (e) => { const b = e.target.closest('[data-s]'); if (b && this.info) this._hass.callService('switch', 'toggle', { entity_id: this.info.entities[b.dataset.s] }).catch(() => this.note('Did not work')); });
     on('.list', 'click', (e) => { const b = e.target.closest('.ev'); if (!b) return; this.pick(this.day.list.find((x) => x.id === b.dataset.id)); if (this.clientWidth < 1051) $('.main').scrollIntoView({ behavior: 'smooth' }); });
     on('.play', 'click', () => (this.run ? this.stop() : this.play())); on('.pos', 'input', () => { this.stop(); this.i = +$('.pos').value; this.show(); });
     on('.lanes', 'click', (e) => this.point(e.clientX - $('.lanes').getBoundingClientRect().left));
@@ -51,9 +50,9 @@ class HomeActivityPage extends HTMLElement {
   showKey(open, quiet) { if (!open && !quiet) { this.skipped = true; this.panel.close(); } this.$('.keybox').hidden = !open; this.$('.main').hidden = open; if (open) { this.stop(); this.panel.open(this.info, !!(this._hass.user || {}).is_admin); } else if (this.day) this.draw(); }
   note(t) { this.$('.state').textContent = t; }
   states() {
-    const S = this._hass.states, on = (e) => (S[e] || {}).state === 'on', w = S['binary_sensor.home_activity_watching'], bad = (w && w.attributes.failing) || [], home = on(this.info.home), names = this.info.cameras.filter((c) => bad.includes(c.entity)).map((c) => c.name);
-    this.$('.bar').querySelectorAll('[data-s]').forEach((b) => { const e = SWITCH[b.dataset.s], x = on(e); b.classList.toggle('on', x); b.setAttribute('aria-pressed', x); b.disabled = !S[e] || S[e].state === 'unavailable'; });
-    this.note([!this.info.key ? 'No key yet, no photos are taken' : !on(SWITCH.photos) ? 'Photos are off' : this.info.disk_full ? 'The disk is almost full, photos stopped' : on(SWITCH.record) ? 'All open cameras take photos now' : on('binary_sensor.home_activity_recording') ? 'Taking photos now' : on(SWITCH.guard) ? 'Guard is on: every movement is photographed' : home ? 'Somebody is home: photos only at the entry door' : 'Nobody is home: every movement is photographed', names.length ? 'no photo from ' + names.join(', ') : ''].filter(Boolean).join(' · '));
+    const S = this._hass.states, on = (e) => (S[e] || {}).state === 'on', E = this.info.entities, w = S[E.watching], bad = (w && w.attributes.failing) || [], home = on(this.info.home), names = this.info.cameras.filter((c) => bad.includes(c.entity)).map((c) => c.name);
+    this.$('.bar').querySelectorAll('[data-s]').forEach((b) => { const e = E[b.dataset.s], x = on(e); b.classList.toggle('on', x); b.setAttribute('aria-pressed', x); b.disabled = !S[e] || S[e].state === 'unavailable'; });
+    this.note([!this.info.key ? 'No key yet, no photos are taken' : !on(E.photos) ? 'Photos are off' : this.info.disk_full ? 'The disk is almost full, photos stopped' : on(E.record) ? 'All open cameras take photos now' : on(E.recording) ? 'Taking photos now' : on(E.guard) ? 'Guard is on: every movement is photographed' : home ? 'Somebody is home: photos only at the entry door' : 'Nobody is home: every movement is photographed', names.length ? 'no photo from ' + names.join(', ') : ''].filter(Boolean).join(' · '));
   }
   go(n) { const d = Math.min(0, this.offset + n); if (d === this.offset) return; this.stop(); this.offset = d; this.cur = null; this.load(); }
   async load(quiet) {
@@ -64,7 +63,7 @@ class HomeActivityPage extends HTMLElement {
       const [info, events, hist] = await Promise.all([this._hass.callWS({ type: 'home_activity/info' }), this._hass.callWS({ type: 'home_activity/events', start, end: whole }),
         this._hass.callWS({ type: 'history/history_during_period', start_time: a.toISOString(), end_time: new Date(end * 1000).toISOString(), entity_ids: ids, minimal_response: false, no_attributes: false, significant_changes_only: false }).catch(() => ({}))]);
       if (token !== this.token) return; this.info = info; const day = build(info, hist, events, start, end); day.end = whole; day.now = now; const same = JSON.stringify([day.list, day.cams]); if (quiet && same === this.same) return; this.same = same;
-      this.day = day; if (this.cur) this.cur = day.list.find((e) => e.id === this.cur.id) || null; this.states(); this.$('.foot').textContent = `Photos are kept for ${info.days} days and take ${size(info.size)} now`; if (!this.run) this.draw(); else this.list();
+      this.day = day; if (this.cur) this.cur = day.list.find((e) => e.id === this.cur.id) || null; this.states(); this.$('.foot').textContent = `Photos are kept for ${info.days} days` + (info.cloud ? (info.cloud.waiting ? ` · ${info.cloud.waiting} ${info.cloud.waiting === 1 ? 'file waits' : 'files wait'} here for the cloud` : ' · all of them are in the cloud') : ` and take ${size(info.size)} now`); if (!this.run) this.draw(); else this.list();
     } catch (e) { if (token === this.token && !quiet) this.$('.list').innerHTML = `<p class="dim">Could not load this day: ${esc(e.message || e.code)}</p>`; }
   }
   shown() { return this.day ? this.day.list.filter(FILTER[this.filter]) : []; }
@@ -87,7 +86,7 @@ class HomeActivityPage extends HTMLElement {
     this.$('.what').textContent = e ? e.title : ''; this.$('.why').textContent = e ? `${e.sub} · ${hm(e.a)}, ${e.running ? 'now' : long(e.b - e.a)}` : ''; this.where();
     const say = (t) => { pic.innerHTML = `<div class="none">${esc(t)}</div>`; }, turn = this.turn = (this.turn || 0) + 1;
     if (!e) return say('Nothing to show'); if (!n) return say(e.event ? 'The cameras gave no photo' : e.kind === 'motion' && !e.away ? 'No photos: somebody was home' : 'No photos'); if (!this.key) return say(`${n} photos, locked`);
-    const [ms, cam] = P[this.i], name = (this.info.cameras.find((c) => c.id === cam) || {}).name || cam;
+    const [ms, cam] = P[this.i], name = (this.info.cameras.find((c) => c.id === cam || c.old === cam) || {}).name || cam;
     try {
       const url = await this.photos.get(e.event, P[this.i]); if (turn !== this.turn) return; let img = pic.querySelector('img'); if (!img) { pic.innerHTML = '<img alt=""><div class="stamp"></div>'; img = pic.querySelector('img'); }
       img.src = url; img.alt = `${name}, ${hms(ms / 1000)}`; await img.decode().catch(() => {}); if (turn !== this.turn) return; this.$('.stamp').textContent = `${name} · ${hms(ms / 1000)}`; this.photos.ahead(e.event, this.i);
