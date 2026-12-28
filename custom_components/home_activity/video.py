@@ -24,6 +24,8 @@ BEFORE = 8.0
 FRESH = 15.0
 # A stream that is silent for so long is started again
 SILENT = 20.0
+# Seconds that ffmpeg gets to say goodbye to the camera
+GOODBYE = 5.0
 FIRST_PAUSE, LONGEST_PAUSE = 2.0, 60.0
 PATIENCE = 3
 # The first pieces come faster than real time. The second one tells better when they were filmed
@@ -35,8 +37,20 @@ EARLY, LATE = 1.5, 15.0
 def command(binary: str, source: str) -> list[str]:
     # Only the picture, never the sound
     tcp = ["-rtsp_transport", "tcp"] if source.startswith(("rtsp://", "rtsps://")) else []
-    return [binary, "-nostdin", "-hide_banner", "-loglevel", "quiet", *tcp, "-i", source, "-map", "0:v:0", "-c", "copy", "-an",
+    # No -nostdin: with it ffmpeg does not notice that it is asked to end. Its input is empty anyway
+    return [binary, "-hide_banner", "-loglevel", "quiet", *tcp, "-i", source, "-map", "0:v:0", "-c", "copy", "-an",
             "-f", "mp4", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "pipe:1"]
+
+
+
+async def goodbye(run: asyncio.subprocess.Process) -> None:
+    """Asked to end, ffmpeg tells the camera that nobody looks any more. Killed at once it does not, and a camera may keep its light on. One that does not listen is killed."""
+    try:
+        # What it still writes is thrown away, a full pipe would hold it up
+        await asyncio.wait_for(run.communicate(), GOODBYE)
+    except TimeoutError:
+        run.kill()
+        await run.wait()
 
 
 class Video:
@@ -132,10 +146,10 @@ class Video:
         except (TimeoutError, ValueError):
             pass
         finally:
-            if run.returncode is None:
-                run.kill()
             # Not waiting here for ever, also when the task is cancelled
-            self.hass.async_create_background_task(run.wait(), "home_activity ffmpeg ends")
+            if run.returncode is None:
+                run.terminate()
+            self.hass.async_create_background_task(goodbye(run), "home_activity ffmpeg ends")
         if first:
             self._all(first, zero)
         return good
