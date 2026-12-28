@@ -68,3 +68,18 @@ def test_video_while_photos_are_fast_and_by_hand_all_the_time():
     assert s.filming(9 + TAIL + 1, BOTH, False) == set()
     run(s, 10, int(FAST_FOR) + 20, "motion")
     assert s.filming(FAST_FOR + 19, BOTH, False) == set() and s.filming(FAST_FOR + 19, BOTH, True) == BOTH
+
+
+def test_every_camera_has_its_own_first_minutes():
+    """Somebody walks downstairs for ten minutes and then comes up: the camera upstairs films too."""
+    s = Session()
+    for now in range(600):
+        s.tick(now, "motion", {"entry"}, home=True, guard=True)
+    assert s.filming(599, BOTH, False) == set()
+    s.tick(600, "motion", {"up"}, home=True, guard=True)
+    assert s.filming(600, BOTH, False) == {"up"} and s.due(600, BOTH) and s.event.start == 0
+    # A short pause does not begin anew, a long one does
+    for now in range(601, 1000):
+        s.tick(now, "motion", {"up"} if not 700 < now < 780 else {"entry"}, home=True, guard=True)
+    assert "up" not in s.filming(950, BOTH, False)
+    s.tick(1200, None, set(), home=True, guard=True)

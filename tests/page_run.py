@@ -23,7 +23,7 @@ CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacO
 BAD = []
 NOW = dt.datetime.now().astimezone().replace(hour=21, minute=10, second=0, microsecond=0)
 DAY0 = NOW.replace(hour=0, minute=0)
-state = {"public": None, "photos": {}, "set": [], "calls": [], "broken": False, "empty": False, "cloud": None}
+state = {"public": None, "photos": {}, "set": [], "calls": [], "broken": False, "empty": False, "cloud": {"fine": True, "waiting": 0, "sent": 1234000000, "limit": 9e9, "full": False}}
 
 
 def check(name, got, want=True):
@@ -58,8 +58,16 @@ def events(day=0):
     out = []
     for name, a, b, why, home, n, cams in EVENTS:
         photos = [[int((ts(a, day) + (ts(b, day) - ts(a, day)) * k / n) * 1000), "up" if cams == "both" and k % 3 == 2 else "entry"] for k in range(n)]
-        out.append({"id": name, "start": ts(a, day), "end": ts(b, day), "reason": why, "home": home, "guard": False, "photos": photos, "video": videos(day) if name == "1104-e" else []})
+        out.append({"id": name, "start": ts(a, day), "end": ts(b, day), "reason": why, "home": home, "guard": False, "photos": photos, "video": videos(day) if name == "1104-e" else [], "bytes": 41_300_000 if name == "1104-e" else 0 if name == "1246-f" else n * 130_000})
     return out
+
+
+def usage():
+    """The cloud does not answer from 10:20 to 11:30: the disk fills, then it empties while the cloud grows."""
+    def row(t, c, d, **r):
+        return {"t": ts(t), "c": int(c * 1e6), "d": [int(x * 1e6) for x in d], "r": {k.strip("_").replace("_", "-"): {cam: [int(p * 1e6), int(v * 1e6)] for cam, (p, v) in x.items()} for k, x in r.items()}}
+    return {"step": 300, "before": 0, "rows": [row(610, 8, [0, 0], _613_a={"entry": (1, 7)}), row(620, 0, [12, 12]), row(665, 0, [19, 19]), row(690, 6, [19, 13]), row(695, 7, [13, 6]), row(700, 6, [6, 0]), row(740, 11, [0, 0]),
+                                               row(1045, 5, [0, 0]), row(1100, 41, [0, 0], _1104_e={"up": (.9, 29), "entry": (1.4, 10)})]}
 
 
 FILM = {}  # camera: pieces. The invented pictures as a real H.264 video
@@ -104,6 +112,8 @@ async def ws(request):
         return web.json_response(info())
     if kind == "home_activity/events":
         return web.json_response([] if state["empty"] or m["start"] < ts(0) - 60 else events())
+    if kind == "home_activity/usage":
+        return web.json_response(usage() if m["start"] >= ts(0) - 60 else {"step": 300, "before": None, "rows": []})
     if kind == "history/history_during_period":
         state["asked"] = m
         if m["start_time"] < dt.datetime.fromtimestamp(ts(0) - 60, dt.UTC).isoformat():
@@ -270,7 +280,7 @@ async def main():
                 x = await run(tl + "const t=p.cur.a+60;dragOn('pointerdown',s.x(t),s.top-8);await new Promise((r)=>setTimeout(r,700));const o=Math.abs(p.player.t/1000-t);dragOn('pointermove',s.x(t+30),s.top-8);await new Promise((r)=>setTimeout(r,700));const z=Math.abs(p.at-t-30);dragOn('pointerup',s.x(t+30),s.top-8);return [o,z,q('.ph').hidden,q('.ph b').textContent.length]"); check("the picture follows the finger", (x[0] < 6, x[1] < 6, x[2], x[3]), (True, True, False, 8))
                 await run("key('z')"); check("Z again: the whole day", await run("return p.view"), None); n = await run("return p.scale.tracks[0].clips.length"); await run("key('+');key('+')"); check("zoom in", await run("const [a,b]=p.view;return Math.round((b-a)/360)/10"), 3.8); a = await run("return p.view[0]"); await run(tl + "const x=s.X(p.view[0]);dragOn('pointerdown',x-60,10);dragOn('pointerup',x-60,10)"); check("the small day moves the view", await run("return p.view[0]") < a); await run("key('-');key('-');key('-')"); check("and out", await run("return p.view"), None)
                 k = await run(tl + "const k=s.tracks[0].clips.findIndex((g)=>g.events.length>1);if(k<0)return -1;p.shadowRoot.querySelector(`.clip[data-t='0'][data-g='${k}']`).click();return k"); check("a pile of recordings opens by a tap", k < 0 or await run("return !!p.view")); await run("p.zoom(0)"); print("   pile", k)
-                words = "const T=[...q('.lanes').querySelectorAll('text.z')].map((n)=>n.textContent);"
+                words = "const T=[...q('.lanes').querySelectorAll('text.z:not(.st)')].map((n)=>n.textContent);"
                 check("the rooms of a camera stand under it", await run(words + "return T"), ["motion", "Living Room", "Work Station"]); check("other rooms are hidden", await run("return [q('.rm').textContent,q('.lanes').textContent.includes('Kitchen')]"), ["Other rooms", False])
                 check("no room twice", await run("p.rooms=true;p.timeline();const n=q('.lanes svg').textContent.split('Living Room').length-1;p.rooms=false;p.timeline();return n"), 1)
                 await run("q('.rm').click()"); check("rooms", await run("return [q('.rm').getAttribute('aria-pressed'),q('.lanes').textContent.includes('Bathroom')]"), ["true", True]); await run("q('.zm [data-z=in]').click()"); await run("dragOn('pointermove',400,120)"); check("what it was, in words", await run("return q('.tip').classList.contains('on')&&/^\\d\\d:\\d\\d · ./.test(txt('.tip'))")); await run("p.zoom(0);dragOn('pointerleave',0,0)"); await shot("rooms", 1440, 1000, True); await size(1440, 1000); await run("q('.rm').click()")
@@ -308,6 +318,11 @@ async def main():
                 await run("p.hass=make(true,{'switch.general_home_activity_record':{state:'on',attributes:{}},'binary_sensor.general_home_activity_watching':{state:'on',attributes:{failing:['camera.entry']}}})"); check("state", await run("return txt('.state')"), "All open cameras record now · no photo from Entry"); await run("p.hass=make(true)")
                 check("nothing runs: no line", await run("return q('.live').hidden")); await run("p.hass=make(true,{'binary_sensor.general_home_activity_recording':{state:'on',attributes:{video:['camera.entry','camera.up']}}})"); check("who films now", await run("return [txt('.live'),q('.live').classList.contains('red'),q('.live').hidden]"), ["Video now: Entry, Upstairs", True, False]); await shot("filming", 1440, 1000)
                 await run("p.hass=make(true,{'binary_sensor.general_home_activity_recording':{state:'on',attributes:{video:[]}}})"); check("photos only", await run("return [txt('.live'),q('.live').classList.contains('red')]"), ["No camera records video now, photos only", False]); await run("p.hass=make(true)")
+                # What was stored: two rows, one scale
+                check("the size of a recording", await run("p.pick(p.day.list.find((e)=>e.id==='1104-e'));return [txt('.why').split(' · ')[2],q('.ev[data-id=\"1104-e\"] .b3').textContent]"), ["41 MB (Upstairs 30 MB, Entry 11 MB)", "41 MB"])
+                hover = "const B=q('.lanes'),r=B.getBoundingClientRect();B.dispatchEvent(new PointerEvent('pointermove',{bubbles:true,pointerType:'mouse',clientX:r.left+p.scale.x(%f),clientY:r.top+p.scale.store[0]+%d}));return txt('.tip')"
+                check("where the megabytes are", await run(hover % (ts(691), 50)), "11:30–11:35 · to the cloud 6.0 MB · on this disk 19 MB, then 13 MB"); check("which cameras loaded", await run(hover % (ts(1102), 10)), "18:20–18:25 · to the cloud 41 MB · on this disk 0 MB · Upstairs: video 29 MB, photos 0.9 MB · Entry: video 10 MB, photos 1.4 MB")
+                check("the rows tell the sum", await run("return [...p.shadowRoot.querySelectorAll('.lanes svg text')].map((t)=>t.textContent).filter((t)=>t.includes('MB')||t==='Cloud'||t==='This disk')"), ["Cloud", "1.2 GB · +84 MB", "This disk", "0 MB"])
                 # All cameras at the same moment
                 await run("p.pick(p.day.list.find((e)=>e.id==='1104-e'))"); await asyncio.sleep(.3); await run("return p.player.seek(p.player.tracks().get('up').video[0][0]+300)"); await run("key('0')")
                 both = "const T=p.player.wl.tiles;"
@@ -346,7 +361,7 @@ async def main():
                 await run("q('.keybox textarea').value='home-activity-1.abc.def';q('[data-k=paste]').click()"); await until("txt('.bad').includes('not complete')", "damaged key"); await run("const k=await (await import('/page/keys.js')).create();q('.keybox textarea').value=k.text;q('[data-k=paste]').click()"); await until("txt('.bad').includes('another key')", "wrong key")
                 await run("q('[data-k=skip]').click()"); await until("txt('.pic').includes('Locked')||txt('.pic').includes('Not recorded')", "goes on without photos")
                 await size(390, 844); await go("/"); await shot("phone_locked", 390, 844); await run(f"q('.keybox textarea').value='  '+{json.dumps(text)}.replace('.','.\\n')+' ';q('[data-k=paste]').click()"); await until("q('.pic img').naturalWidth&&!q('.pic img').hidden", "a key with line breaks opens"); await run("p.pick(p.day.list.find((e)=>e.id==='1104-e'))"); await run("p.player.stop()"); await asyncio.sleep(.6); await shot("phone", 390, 844, True)
-                await go("/"); check("foot without a cloud", await run("return txt('.foot')"), "Recordings are kept for 14 days and take 412 MB now")
+                state["cloud"] = None; await go("/"); check("without a cloud one row", await run("return [...p.shadowRoot.querySelectorAll('.lanes svg text.n')].map((t)=>t.textContent).slice(-1)"), ["Disk"]); check("foot without a cloud", await run("return txt('.foot')"), "Recordings are kept for 14 days and take 412 MB now")
                 for n, want in ((0, "all of them are in the cloud"), (1, "1 file waits here for the cloud"), (7, "7 files wait here for the cloud")):
                     state["cloud"] = {"fine": not n, "waiting": n, "sent": 1234000000, "limit": 9e9, "full": False}; await go("/"); await until("txt('.foot').length>9", "foot"); check("foot", await run("return txt('.foot')"), "Recordings are kept for 14 days · " + want + ", 1.2 GB of 9.0 GB")
                 state["cloud"] = None
