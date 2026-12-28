@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.3.0] - 2026-12-28
+
+### Added
+
+- Video, with some seconds from before the event. In pieces of 2 to 4 seconds, each one encrypted and sent to the cloud at once.
+- Settings, second step: which motion sensors belong to which camera, and a second entity for its video, for cameras that give photos over Matter and video over RTSP.
+- One photo of every camera every 10 minutes while nobody is home or Guard is on, also when nothing moves.
+- A new player: one time line with video, photos and the open door, all cameras at the same moment, speed up to 8 times, full screen, a closer look, keys, saving as MP4 or JPG.
+- The list shows a small picture of every recording and whether it has video. Movements without a recording stand together. What happened while nobody was home is told on top.
+- The address `/home-activity?event=<id>` or `?event=last` opens a recording.
+- The action `home_activity.report`: movements, doors, silent sensors and problems of a watch, for a message of your own.
+- Above 9 GB in the cloud video stops and photos go on.
+
+### Changed
+
+- "Record now" is back: it records video where the camera gives one, and photos.
+- A restart does not end a watch any more, and its beginning is an attribute of the sensor Watching.
+
 ## [0.2.2] - 2026-12-28
 
 ### Fixed
