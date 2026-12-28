@@ -4,9 +4,10 @@ import { Files } from './files.js';
 import { GRID, Player } from './player.js';
 import { FILTER, build, group, inside, midnight, plusDays, total } from './day.js';
 import { draw, moment } from './lanes.js';
-import { clock, dayName, esc, hm, hms, long, size } from './words.js';
+import { clock, dayName, esc, hm, hms, long, mb, size } from './words.js';
 import { Live } from './live.js';
 import { frame } from './wall.js';
+import { sizes, stored } from './usage.js';
 import { KeyPanel } from './keypanel.js';
 import { STYLE } from './style.js';
 
@@ -29,7 +30,7 @@ const HTML = `<div class="r"><div class="top"><button class="menu" type="button"
 <div class="side"><div class="cams" role="group" aria-label="Camera" hidden></div><div class="about"><b class="what"></b><p class="why"></p><h2>Where, at <span class="at"></span></h2><div class="plan"></div><p class="sum eyes" style="margin:10px 0 0"></p><div class="keep"><button type="button" class="btn q" data-k="photo">${CAM}Save photo</button><button type="button" class="btn q" data-k="video">${DOWN}Save video</button><p class="told dim" role="status"></p></div></div></div></div></div>
 <div class="card ls"><h2 class="lh">Events</h2><div class="gone"></div><div class="scroll list"></div></div>
 <div class="card day1"><div class="dh"><h2>The day</h2><button type="button" class="btn tour">${PLAY}<span></span></button><p class="sum total"></p><button type="button" class="btn q rm" aria-pressed="false">Rooms</button><div class="pick zm" role="group" aria-label="Zoom"><button type="button" data-z="out" aria-label="Zoom out">−</button><button type="button" data-z="all">Whole day</button><button type="button" data-z="in" aria-label="Zoom in">+</button></div></div>
-<div class="lanes"></div><p class="tip" aria-hidden="true"></p><div class="key"><span><i style="--c:#ffd36b"></i>recording</span><span><i style="--c:#5fd0b5"></i>camera on</span><span><i style="--c:#6ea8f5"></i>motion</span><span><i style="--c:#ff9d7a"></i>door open</span><span><i style="--c:#c9a2ff"></i>asleep</span><span><i style="--c:#46557f"></i>nobody home</span></div></div></div>
+<div class="lanes"></div><p class="tip" aria-hidden="true"></p><div class="key"><span><i style="--c:#ffd36b"></i>recording</span><span><i style="--c:#5fd0b5"></i>camera on</span><span><i style="--c:#6ea8f5"></i>motion</span><span><i style="--c:#ff9d7a"></i>door open</span><span><i style="--c:#c9a2ff"></i>asleep</span><span><i style="--c:#46557f"></i>nobody home</span><span><i style="--c:#d5ddf5"></i>came to the cloud</span><span><i style="--c:#f08fc0"></i>waits on this disk</span></div></div></div>
 <div class="air" hidden><div class="card" role="dialog" aria-label="Live picture"><div class="ah"><div class="pick at1" role="group" aria-label="Camera"></div><button type="button" class="x" aria-label="Close">${SHUT}</button></div>
 <div class="tv"><video muted playsinline></video><div class="wl" role="group" aria-label="All cameras" hidden></div><div class="off"><p role="status"></p><button type="button" class="btn go"></button></div></div>
 <div class="af"><span class="dot"></span><p class="say"></p><button type="button" class="btn q sw"></button><button type="button" class="x pip" aria-label="Small window over the others" title="Small window over the others">${PIP}</button><button type="button" class="x big" aria-label="Full screen">${FULL}</button></div></div></div><div class="help" hidden><div class="card" role="dialog" aria-label="Keys"><h2>Keys</h2><dl>${KEYS.map(([k, t]) => `<dt>${k.split(' ').map((x) => `<kbd>${x}</kbd>`).join(' ')}</dt><dd>${t}</dd>`).join('')}</dl><button type="button" class="btn">Close</button></div></div><p class="dim foot"></p></div>`;
@@ -41,7 +42,7 @@ class HomeActivityPage extends HTMLElement {
     this.offset = 0; this.filter = 'all'; this.cur = null; this.at = 0; this.key = null; this.token = 0; this.open = null;
     this.files = new Files(async (path) => { const r = await this._hass.fetchWithAuth('/api/home_activity/photo/' + path); if (!r.ok) throw Error(r.status === 404 ? 'This file is not there any more' : r.status === 502 ? 'The cloud does not answer. Try again later' : 'Home Assistant answered ' + r.status); return r.arrayBuffer(); });
     const $ = (q) => this.shadowRoot.querySelector(q), on = (q, t, f) => $(q).addEventListener(t, f); this.$ = $;
-    this.player = new Player($, this.files, { names: (id) => (this.info.cameras.find((c) => c.id === id || c.old === id) || {}).name || id, moved: (t) => { this.at = t / 1000; this.where(); }, ran: (on) => { const b = $('.play'); b.innerHTML = on ? STOP : PLAY; b.setAttribute('aria-label', on ? 'Stop' : 'Play'); this.touring(); }, ended: () => this.onward(), turned: (on) => { try { localStorage.setItem('home-activity-many', on ? '1' : ''); } catch (e) { /* a private window */ } this.spot(); } });
+    this.player = new Player($, this.files, { names: (id) => this.names(id), moved: (t) => { this.at = t / 1000; this.where(); }, ran: (on) => { const b = $('.play'); b.innerHTML = on ? STOP : PLAY; b.setAttribute('aria-label', on ? 'Stop' : 'Play'); this.touring(); }, ended: () => this.onward(), turned: (on) => { try { localStorage.setItem('home-activity-many', on ? '1' : ''); } catch (e) { /* a private window */ } this.spot(); } });
     this.keyPanel = new KeyPanel($('.keybox'), async (key, pub, replace) => { if (pub) this.info = await this._hass.callWS({ type: 'home_activity/set_key', public: pub, ...(replace ? { replace: true } : {}) }); await keys.save(key); this.unlock(key); }, () => this.showKey(false));
     on('.menu', 'click', () => this.dispatchEvent(new CustomEvent('hass-toggle-menu', { bubbles: true, composed: true })));
     on('.lk', 'click', async () => { if (this.key) { await keys.forget(); this.unlock(null); } else this.showKey(true); });
@@ -125,12 +126,13 @@ class HomeActivityPage extends HTMLElement {
     if (!quiet) { this.day = null; this.$('.day').textContent = this.offset ? dayName(a) : 'Today'; this.$('.next').disabled = !this.offset; this.$('.prev').disabled = this.offset <= -this.info.days; this.$('.list').innerHTML = '<p class="dim">Loading…</p>'; }
     const i = this.info, ids = [...new Set([i.home, i.door, ...i.cameras.map((c) => c.closed || c.power || c.entity), ...[...i.motion, ...i.asleep, ...i.watched].map((x) => x.entity)].filter(Boolean))], end = Math.min(whole, now);
     try {
-      const [info, events, hist] = await Promise.all([this._hass.callWS({ type: 'home_activity/info' }), this._hass.callWS({ type: 'home_activity/events', start, end: whole }),
+      const [info, events, use, hist] = await Promise.all([this._hass.callWS({ type: 'home_activity/info' }), this._hass.callWS({ type: 'home_activity/events', start, end: whole }), this._hass.callWS({ type: 'home_activity/usage', start, end: whole }).catch(() => null),
         this._hass.callWS({ type: 'history/history_during_period', start_time: a.toISOString(), end_time: new Date(end * 1000).toISOString(), entity_ids: ids, minimal_response: false, no_attributes: false, significant_changes_only: false }).catch(() => ({}))]);
-      if (token !== this.token) return; this.info = info; const day = build(info, hist, events, start, end); day.end = whole; day.now = now; const same = JSON.stringify([day.list, day.cams]); if (quiet && same === this.same) return; this.same = same;
+      if (token !== this.token) return; this.info = info; const day = build(info, hist, events, start, end); day.end = whole; day.now = now; day.use = use && { ...use, cloud: !!info.cloud, total: this.offset || !info.cloud ? 0 : info.cloud.sent }; const same = JSON.stringify([day.list, day.cams, use]); if (quiet && same === this.same) return; this.same = same;
       this.day = day; if (this.cur) this.cur = day.list.find((e) => e.id === this.cur.id) || null; this.states(); this.$('.foot').textContent = `Recordings are kept for ${info.days} days` + (info.cloud ? (info.cloud.waiting ? ` · ${info.cloud.waiting} ${info.cloud.waiting === 1 ? 'file waits' : 'files wait'} here for the cloud` : ' · all of them are in the cloud') + (info.cloud.sent ? `, ${size(info.cloud.sent)} of ${size(info.cloud.limit)}` : '') : ` and take ${size(info.size)} now`); this.draw(); this.link();
     } catch (e) { if (token === this.token && !quiet) this.$('.list').innerHTML = `<p class="dim">Could not load this day: ${esc(e.message || e.code)}</p>`; }
   }
+  names(id) { return (this.info.cameras.find((c) => c.id === id || c.old === id) || {}).name || id; }
   shown() { return this.day ? this.day.list.filter(FILTER[this.filter]) : []; }
   pick(e, at) { if (!e) return; this.cur = e; this.at = at || e.a; if (e.event) { this.player.stop(); this.player.set(e.event, this.day.door); if (at) this.player.t = at * 1000; } this.draw(); }
   // To the recording before (1) or after (-1), over all that has no picture
@@ -150,7 +152,9 @@ class HomeActivityPage extends HTMLElement {
       } else { const a = document.createElement('a'), u = URL.createObjectURL(f); a.href = u; a.download = f.name; a.click(); setTimeout(() => URL.revokeObjectURL(u), 60000); t.textContent = 'Saved. The file is not encrypted'; }
     } catch (e) { t.textContent = 'Could not save it: ' + this.player.why(e); } B.forEach((b) => { b.disabled = false; });
   }
-  badges(e) { if (!e.event) return ''; const V = new Map(); for (const [, c, n] of e.event.video || []) V.set(c, (V.get(c) || 0) + n); const v = Math.max(0, ...V.values()) / 1000, n = e.event.photos.length; return (v ? `<span class="b1" title="Video">${FILM}${clock(v)}</span>` : '') + (n ? `<span class="b2" title="Photos">${CAM}${n}</span>` : ''); }
+  badges(e) { if (!e.event) return ''; const V = new Map(); for (const [, c, n] of e.event.video || []) V.set(c, (V.get(c) || 0) + n); const v = Math.max(0, ...V.values()) / 1000, n = e.event.photos.length; return (v ? `<span class="b1" title="Video">${FILM}${clock(v)}</span>` : '') + (n ? `<span class="b2" title="Photos">${CAM}${n}</span>` : '') + (e.event.bytes ? `<span class="b3" title="Size">${mb(e.event.bytes)}</span>` : ''); }
+  // The size of a recording and what each camera has of it
+  weight(e) { if (!e.event || !e.event.bytes) return ''; const L = this.day.use ? sizes(this.day.use.rows, e.id) : []; return ` · ${mb(e.event.bytes)}` + (L.length > 1 ? ` (${L.map(([c, p, v]) => `${this.names(c)} ${mb(p + v)}`).join(', ')})` : ''); }
   list() {
     const L = this.shown(), rec = L.filter((e) => e.kind === 'photo').length, box = this.$('.list'); this.$('.lh').textContent = rec + (rec === 1 ? ' recording' : ' recordings');
     const row = (e) => (e.event ? `<button type="button" class="ev rec${e === this.cur ? ' on' : ''}" data-id="${esc(e.id)}"><span class="th">${FILM}</span><span class="tx"><b><time>${hm(e.a)}</time> ${esc(e.title)}</b><small>${esc(e.sub)} · ${e.running ? 'now' : long(e.b - e.a)}</small><em>${this.badges(e)}</em></span></button>`
@@ -174,7 +178,7 @@ class HomeActivityPage extends HTMLElement {
   timeline() {
     const D = this.day; if (!D || this.$('.main').hidden) return; const box = this.$('.lanes'), known = new Set(D.cams.map((c) => c.id)), E = this.shown().filter((e) => e.event && this.has(e)), of = (e, id) => e.event.photos.some((p) => p[1] === id) || (e.event.video || []).some((p) => p[1] === id);
     const old = [...new Set(E.flatMap((e) => [...e.event.photos, ...(e.event.video || [])].map((p) => p[1])))].filter((id) => !known.has(id) && !this.info.cameras.some((c) => c.old === id)), was = (id) => (this.info.cameras.find((c) => c.id === id) || {}).old;
-    const T = [...D.cams, ...old.map((id) => ({ id, name: id, list: [] }))].map((c) => ({ ...c, events: c.id ? E.filter((e) => of(e, c.id) || of(e, was(c.id))) : [] })), s = this.scale = draw(D, this.view || [D.start, D.end], box.clientWidth || 600, T, this.rooms, D.now);
+    const T = [...D.cams, ...old.map((id) => ({ id, name: id, list: [] }))].map((c) => ({ ...c, events: c.id ? E.filter((e) => of(e, c.id) || of(e, was(c.id))) : [] })), s = this.scale = draw(D, this.view || [D.start, D.end], box.clientWidth || 600, T, this.rooms, D.now, D.use);
     const R = this.$('.rm'); R.setAttribute('aria-pressed', this.rooms); R.textContent = s.own ? 'Other rooms' : 'Rooms'; R.hidden = !s.more; this.$('[data-z=all]').disabled = this.$('[data-z=out]').disabled = !this.view;
     if (box.was !== s.html) { const keep = new Map([...box.querySelectorAll('.clip span')].filter((n) => n.firstChild).map((n) => [n.dataset.p, n.firstChild])); box.was = s.html; box.innerHTML = s.html; this.frames(keep); }
     this.spot();
@@ -199,7 +203,7 @@ class HomeActivityPage extends HTMLElement {
   hands(box) {
     let drag = null; const tip = this.$('.tip'), at = (e) => { const r = box.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
     box.addEventListener('pointerdown', (e) => { if (!this.scale || e.button > 0) return; const [x, y] = at(e), n = e.target.closest('button'); drag = { x, y, n, over: y < this.scale.over + 4, far: 0 }; if (n) return; try { box.setPointerCapture(e.pointerId); } catch (z) { /* it was lifted already */ } this.player.stop(); this.tour = false; this.slide(drag, x); });
-    box.addEventListener('pointermove', (e) => { const s = this.scale; if (!s) return; const [x, y] = at(e); if (drag && !drag.n) { drag.far = Math.max(drag.far, Math.abs(x - drag.x)); return this.slide(drag, x); } if (e.pointerType !== 'mouse' || x < s.l || !this.day) { tip.classList.remove('on'); return; } const t = y < s.over + 4 ? s.day(x) : s.at(x); tip.textContent = `${hm(t)} · ${moment(this.day, t)}`; tip.classList.add('on'); tip.style.left = Math.max(8, Math.min(box.clientWidth - tip.offsetWidth, x + box.offsetLeft - tip.offsetWidth / 2)) + 'px'; tip.style.top = box.offsetTop - 30 + 'px'; });
+    box.addEventListener('pointermove', (e) => { const s = this.scale; if (!s) return; const [x, y] = at(e); if (drag && !drag.n) { drag.far = Math.max(drag.far, Math.abs(x - drag.x)); return this.slide(drag, x); } if (e.pointerType !== 'mouse' || x < s.l || !this.day) { tip.classList.remove('on'); return; } const t = y < s.over + 4 ? s.day(x) : s.at(x); tip.textContent = s.store && y >= s.store[0] && y < s.store[1] ? t > this.day.now ? 'Not yet' : stored(this.day.use, t, this.day.start, (id) => this.names(id)) : `${hm(t)} · ${moment(this.day, t)}`; tip.classList.add('on'); tip.style.left = Math.max(8, Math.min(box.clientWidth - tip.offsetWidth, x + box.offsetLeft - tip.offsetWidth / 2)) + 'px'; tip.style.top = box.offsetTop - 30 + 'px'; });
     box.addEventListener('pointerleave', () => tip.classList.remove('on')); box.addEventListener('pointercancel', () => { drag = null; });
     box.addEventListener('pointerup', (e) => { const d = drag; drag = null; if (d && !d.n && d.x >= this.scale.l && !(d.over && this.view)) this.point(at(e)[0], d.over); });
     box.addEventListener('click', (e) => { const n = e.target.closest('button'), s = this.scale; if (!n || !s) return; if (n.classList.contains('tn')) return this.camera(n.dataset.c); const c = s.tracks[n.dataset.t], g = c.clips[n.dataset.g], E = g.events; this.player.stop(); this.tour = false;
@@ -237,7 +241,7 @@ class HomeActivityPage extends HTMLElement {
   }
   // The recording that is open. While it plays, a fresh list only makes the bar longer
   show() {
-    const e = this.cur, some = !!e && this.has(e), P = this.player, L = this.shown().filter((x) => this.has(x)), i = L.indexOf(e); this.$('.what').textContent = e ? e.title : ''; this.$('.why').textContent = e ? `${e.sub} · ${hm(e.a)}, ${e.running ? 'now' : long(e.b - e.a)}` : '';
+    const e = this.cur, some = !!e && this.has(e), P = this.player, L = this.shown().filter((x) => this.has(x)), i = L.indexOf(e); this.$('.what').textContent = e ? e.title : ''; this.$('.why').textContent = e ? `${e.sub} · ${hm(e.a)}, ${e.running ? 'now' : long(e.b - e.a)}${this.weight(e)}` : '';
     for (const q of ['.ctl', '.scrub', '.ends', '.keep']) this.$(q).hidden = !some || !this.key; this.$('.was').disabled = i < 0 || i >= L.length - 1; this.$('.then').disabled = i <= 0;
     if (!some || !this.key) { P.close(); this.$('.cams').hidden = true; P.say(!e ? 'Nothing to show' : some ? 'Locked. Your key opens it' : e.event ? 'The cameras gave no picture' : e.kind === 'motion' && !e.away ? 'Not recorded: somebody was home' : 'Not recorded'); this.where(); return; }
     this.$('[data-k=video]').hidden = !P.track.video.length; P.set(e.event, this.day.door); this.$('[data-k=video]').hidden = !P.track.video.length; if (!P.run) return P.show();
