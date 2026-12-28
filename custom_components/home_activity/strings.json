@@ -1,0 +1,109 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Home Activity",
+        "description": "Photos are encrypted before they reach the disk. After this form, open Home Activity in the sidebar and create the key: no photo is taken before that.",
+        "data": {
+          "someone_home": "Somebody is home",
+          "door": "Entry door sensor",
+          "entry_camera": "Entry camera",
+          "away_cameras": "Other cameras",
+          "lens_closed": "Lens closed sensors",
+          "motion": "Motion and presence sensors",
+          "asleep": "Sleep sensors",
+          "watched": "Other cameras, only for the page",
+          "keep_days": "Keep photos for",
+          "max_size_mb": "Space for photos",
+          "record_minutes": "Record switches itself off after"
+        },
+        "data_description": {
+          "someone_home": "On while somebody is home. Not known counts as nobody home.",
+          "entry_camera": "Takes photos when the door opens, also with people at home.",
+          "away_cameras": "Take photos only while nobody is home, the guard is on, or Record is pressed.",
+          "lens_closed": "On while the lens of a camera on the same device is covered. That camera is not asked then.",
+          "motion": "One for each room. While nobody is home, any of them starts photos.",
+          "asleep": "Only for the page.",
+          "watched": "Switches of cameras that cannot give photos. The page shows when they were on.",
+          "max_size_mb": "When it is full, the oldest photos go first."
+        }
+      }
+    },
+    "abort": {
+      "single_instance_allowed": "Home Activity is already set up."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Home Activity",
+        "description": "Changes count at once.",
+        "data": {
+          "someone_home": "Somebody is home",
+          "door": "Entry door sensor",
+          "entry_camera": "Entry camera",
+          "away_cameras": "Other cameras",
+          "lens_closed": "Lens closed sensors",
+          "motion": "Motion and presence sensors",
+          "asleep": "Sleep sensors",
+          "watched": "Other cameras, only for the page",
+          "keep_days": "Keep photos for",
+          "max_size_mb": "Space for photos",
+          "record_minutes": "Record switches itself off after"
+        },
+        "data_description": {
+          "someone_home": "On while somebody is home. Not known counts as nobody home.",
+          "entry_camera": "Takes photos when the door opens, also with people at home.",
+          "away_cameras": "Take photos only while nobody is home, the guard is on, or Record is pressed.",
+          "lens_closed": "On while the lens of a camera on the same device is covered. That camera is not asked then.",
+          "motion": "One for each room. While nobody is home, any of them starts photos.",
+          "asleep": "Only for the page.",
+          "watched": "Switches of cameras that cannot give photos. The page shows when they were on.",
+          "max_size_mb": "When it is full, the oldest photos go first."
+        }
+      }
+    }
+  },
+  "entity": {
+    "switch": {
+      "photos": {
+        "name": "Photos"
+      },
+      "guard": {
+        "name": "Guard"
+      },
+      "record": {
+        "name": "Record"
+      }
+    },
+    "binary_sensor": {
+      "recording": {
+        "name": "Recording"
+      },
+      "watching": {
+        "name": "Watching"
+      }
+    },
+    "sensor": {
+      "photos_today": {
+        "name": "Photos Today"
+      },
+      "size": {
+        "name": "Size"
+      },
+      "free_space": {
+        "name": "Free Space"
+      }
+    }
+  },
+  "issues": {
+    "no_key": {
+      "title": "Home Activity has no key",
+      "description": "No photos are taken. Open Home Activity in the sidebar and create a key."
+    },
+    "disk_full": {
+      "title": "Home Activity stopped: the disk is almost full",
+      "description": "Less than 3 GB is free. Photos start again when there is more space."
+    }
+  }
+}

@@ -1,0 +1,71 @@
+"""Beginning and end of an event, and when the next photo is due. Pure: the time is passed in."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+FAST_EVERY = 5.0
+SLOW_EVERY = 30.0
+FAST_FOR = 300.0
+# Photos go on for this time after the reason is gone
+TAIL = 30.0
+# A longer pause makes a new event
+GAP = 120.0
+MAX_EVENT = 3600.0
+
+
+@dataclass
+class Event:
+    start: float
+    reason: str
+    home: bool
+    guard: bool
+    last: float
+    fast_until: float
+    seen: dict[str, float] = field(default_factory=dict)  # camera: last moment it was wanted
+    shot: dict[str, float] = field(default_factory=dict)  # camera: start of its last photo
+
+    @property
+    def end(self) -> float:
+        return self.last + TAIL
+
+
+class Session:
+    def __init__(self) -> None:
+        self.event: Event | None = None
+        self._door = False
+
+    def tick(self, now: float, why: str | None, cameras: set[str], *, home: bool, guard: bool) -> tuple[Event | None, Event | None]:
+        """Tell what is true now. Returns (event that ended, event that began)."""
+        ended = began = None
+        event = self.event
+        if event and (now - event.last > GAP or why and now - event.start >= MAX_EVENT):
+            ended, self.event, event = event, None, None
+        opened = why == "door" and not self._door
+        self._door = why == "door"
+        if why:
+            if event is None:
+                event = began = self.event = Event(now, why, home, guard, now, now + FAST_FOR)
+            elif opened or why == "record" and event.reason != "record":
+                # A door in the middle of a long event is worth photos every few seconds again
+                event.fast_until = now + FAST_FOR
+                if event.reason == "motion":
+                    event.reason = why
+            event.last = now
+            for camera in cameras:
+                event.seen[camera] = now
+        return ended, began
+
+    def due(self, now: float, allowed: set[str]) -> list[str]:
+        """Cameras whose next photo is due. A camera that is not allowed any more gets no tail."""
+        event = self.event
+        if event is None:
+            return []
+        every = FAST_EVERY if now < event.fast_until else SLOW_EVERY
+        return [
+            camera for camera, seen in event.seen.items()
+            if camera in allowed and now - seen <= TAIL and now - event.shot.get(camera, float("-inf")) >= every - 0.05
+        ]
+
+    def close(self) -> Event | None:
+        event, self.event = self.event, None
+        return event
