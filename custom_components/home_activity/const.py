@@ -16,7 +16,8 @@ CONF_RECORD = "record_minutes"
 # {camera: [motion sensors]}. A camera that is not in it reacts to all of them
 CONF_ZONES = "zones"
 # While everything is watched every camera takes one photo so often, whether something moves or not
-CHECK, CHECK_EVERY, CHECK_FIRST, CHECK_AGAIN = "check", 600.0, 60.0, 60.0
+CONF_EVERY = "photo_every"
+CHECK, CHECK_FIRST, CHECK_AGAIN = "check", 60.0, 60.0
 # For a camera without a stream of its own: another camera entity of the same device that has one
 CONF_STREAMS = "streams"
 
@@ -27,7 +28,7 @@ CONF_KEY = "access_key_id"
 CONF_SECRET = "secret_access_key"
 
 LISTS = (CONF_AWAY, CONF_CLOSED, CONF_MOTION, CONF_ASLEEP, CONF_WATCHED)
-DEFAULTS = {CONF_DAYS: 14, CONF_SIZE: 3000, CONF_RECORD: 10}
+DEFAULTS = {CONF_DAYS: 14, CONF_SIZE: 3000, CONF_RECORD: 10, CONF_EVERY: 60}
 
 # Photos stop when less than this is free on the disk
 MIN_FREE_MB = 3000
@@ -42,8 +43,8 @@ SEND_TIMEOUT = 8
 QUEUE_TIMEOUT = 40
 # While an event runs, its card on the disk is written at most this often
 CARD_EVERY = 15
-# 10 GB are free at Cloudflare. Video stops here, photos go on
-CLOUD_MB = 9000
+# The card of the regular photos knows a whole day and gets long. After a cut the cloud tells what is missing
+CHECK_CARD_EVERY = 600
 # Video may take this part of the space for files that wait, the rest is for photos
 VIDEO_PART = 0.7
 EVENT_STARTED = "home_activity_started"

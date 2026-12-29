@@ -10,7 +10,7 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .cloud import Cloud, CloudConflict, CloudDenied, CloudError
 from .const import (
-    CONF_ASLEEP, CONF_AWAY, CONF_BUCKET, CONF_CLOSED, CONF_DAYS, CONF_DOOR, CONF_ENDPOINT, CONF_ENTRY, CONF_HOME, CONF_KEY, CONF_MOTION, CONF_RECORD, CONF_SECRET, CONF_SIZE,
+    CONF_ASLEEP, CONF_AWAY, CONF_BUCKET, CONF_CLOSED, CONF_DAYS, CONF_DOOR, CONF_ENDPOINT, CONF_ENTRY, CONF_EVERY, CONF_HOME, CONF_KEY, CONF_MOTION, CONF_RECORD, CONF_SECRET, CONF_SIZE,
     CONF_STREAMS, CONF_WATCHED, CONF_ZONES, DEFAULTS, DOMAIN, LISTS,
 )
 
@@ -39,6 +39,7 @@ def schema() -> vol.Schema:
         vol.Required(CONF_DAYS, default=DEFAULTS[CONF_DAYS]): _number(1, 60, "days"),
         vol.Required(CONF_SIZE, default=DEFAULTS[CONF_SIZE]): _number(100, 100000, "MB"),
         vol.Required(CONF_RECORD, default=DEFAULTS[CONF_RECORD]): _number(1, 120, "min"),
+        vol.Required(CONF_EVERY, default=DEFAULTS[CONF_EVERY]): _number(10, 3600, "s"),
     })
 
 

@@ -6,6 +6,7 @@ import asyncio
 import base64
 import json
 import logging
+import math
 import secrets
 from collections.abc import Callable, Coroutine
 from datetime import datetime, timedelta
@@ -25,7 +26,7 @@ from homeassistant.util import dt as dt_util, slugify
 
 from . import report, rules
 from .const import (
-    CARD_EVERY, CHECK, CHECK_AGAIN, CHECK_EVERY, CHECK_FIRST, CLOUD_MB, CONF_ASLEEP, CONF_AWAY, CONF_BUCKET, CONF_CLOSED, CONF_DAYS, CONF_DOOR, CONF_ENDPOINT, CONF_ENTRY, CONF_HOME, CONF_KEY,
+    CARD_EVERY, CHECK, CHECK_AGAIN, CHECK_CARD_EVERY, CHECK_FIRST, CONF_ASLEEP, CONF_AWAY, CONF_BUCKET, CONF_CLOSED, CONF_DAYS, CONF_DOOR, CONF_ENDPOINT, CONF_ENTRY, CONF_EVERY, CONF_HOME, CONF_KEY,
     CONF_MOTION, CONF_RECORD, CONF_SECRET, CONF_SIZE, CONF_STREAMS, CONF_WATCHED, CONF_ZONES, DEFAULTS, DOMAIN, ENTITIES, EVENT_ENDED, EVENT_STARTED, FOLDER, LENS_WAKE, LISTS,
     MIN_FREE_MB, QUEUE_TIMEOUT, SAME_WATCH, SEND_TIMEOUT, VIDEO_PART,
 )
@@ -72,7 +73,7 @@ class Coordinator:
             binary = "ffmpeg"
         self._videos = {camera: Video(hass, camera, binary, self._piece, (self.options.get(CONF_STREAMS) or {}).get(camera)) for camera in self._cameras}
         self._zones: dict[str, list[str]] = self.options.get(CONF_ZONES) or {}
-        self._cloud_full = False
+        self._every = float(self.options[CONF_EVERY])
         data = entry.data
         self.cloud = Cloud(async_get_clientsession(hass), data[CONF_ENDPOINT], data[CONF_BUCKET], data[CONF_KEY], data[CONF_SECRET]) if data.get(CONF_ENDPOINT) else None
         # Cameras are only a number in the names, because the cloud can read those
@@ -123,7 +124,7 @@ class Coordinator:
         self._unsubs += [
             async_track_state_change_event(self.hass, [entity for entity in watched if entity], self._changed),
             async_track_time_interval(self.hass, self._hourly, timedelta(hours=1)),
-            async_track_time_interval(self.hass, self.evaluate, timedelta(seconds=30)),
+            async_track_time_interval(self.hass, self.evaluate, timedelta(seconds=self._every / math.ceil(self._every / 30))),
             self.hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STOP, self._stopping),
             # Before the start is over the phones and sensors are not there yet and it would look like nobody is home
             async_at_started(self.hass, self._started),
@@ -262,7 +263,7 @@ class Coordinator:
         return {camera for camera in self._cameras_for(now, rules.wanted) if rules.wanted(now, camera == self.options.get(CONF_ENTRY), self.near(camera))}
 
     def _film(self, now: rules.Now, stamp: float) -> None:
-        room = not self._cloud_full and not (self.cloud and self.index.size > VIDEO_PART * float(self.options[CONF_SIZE]) * 1e6)
+        room = not self.cloud or self.index.size <= VIDEO_PART * float(self.options[CONF_SIZE]) * 1e6
         ready = self._cameras_for(now, rules.ready) if room else set()
         film = self.session.filming(stamp, self._cameras_for(now, rules.allowed), now.record) if room and self.record else set()
         for camera, video in self._videos.items():
@@ -355,14 +356,15 @@ class Coordinator:
             return
         for camera in self._cameras_for(now, rules.allowed):
             source = self._sources[camera]
-            if stamp - self._checked.get(camera, 0) >= CHECK_EVERY and source.ready(stamp) and not self._waking(camera, stamp):
+            # The clock ticks a moment early or late. Without this margin every other photo would be left out
+            if stamp - self._checked.get(camera, 0) >= self._every - min(1.0, self._every / 10) and source.ready(stamp) and not self._waking(camera, stamp):
                 self._checked[camera] = stamp
                 self.check = self.check or self._new(stamp, CHECK, now)
                 self._task(self._shoot_check(source, self.check, stamp))
 
     async def _shoot_check(self, source: Source, record: Record, stamp: float) -> None:
         if not await self._shoot(source, record, stamp) and source.entity_id in self._checked:
-            self._checked[source.entity_id] = stamp - CHECK_EVERY + CHECK_AGAIN
+            self._checked[source.entity_id] = stamp - max(0.0, self._every - CHECK_AGAIN)
 
     async def _end_check(self, record: Record, hurry: bool = False) -> None:
         record.end = record.last or record.start
@@ -430,9 +432,9 @@ class Coordinator:
         record.sent += size
         self.ledger.arrived(dt_util.utcnow().timestamp(), size)
         self._count()
-        now = dt_util.utcnow().timestamp()
         # A running event writes its card now and then, a finished one at once. After a cut the cloud is asked what it has
-        if record is not self.record or now - self._saved.get(record.id, 0) > CARD_EVERY:
+        pause = CARD_EVERY if record is self.record else CHECK_CARD_EVERY if record is self.check else 0
+        if dt_util.utcnow().timestamp() - self._saved.get(record.id, 0) >= pause:
             await self._card(record)
 
     def _count(self) -> None:
@@ -447,7 +449,7 @@ class Coordinator:
         return self.ledger.dump()
 
     async def _card(self, record: Record) -> None:
-        self._saved = {record.id: dt_util.utcnow().timestamp()}
+        self._saved = {key: at for key, at in self._saved.items() if key in {r.id for r in (self.record, self.check) if r}} | {record.id: dt_util.utcnow().timestamp()}
         if record in self.index.records:
             await self.hass.async_add_executor_job(self.store.save_event, record)
 
@@ -508,7 +510,8 @@ class Coordinator:
             self._cloud_said(None)
             # First the card, then the file: after a power cut in between it is uploaded once more, never forgotten
             await self._arrived(record, name, len(data))
-            await self._card(record)
+            if record is self.record:
+                await self._card(record)
             await self.hass.async_add_executor_job(self.store.forget, record.id, name)
         record.waiting.pop(name, None)
         self._count()
@@ -579,10 +582,6 @@ class Coordinator:
         if queue != self._queue_full:
             self._queue_full = queue
             self._issue("queue_full", queue)
-        cloud = self.cloud is not None and self.index.sent > CLOUD_MB * 1e6
-        if cloud != self._cloud_full:
-            self._cloud_full = cloud
-            self._issue("cloud_full", cloud)
         if was != (self._disk_full, self._queue_full):
             # Somebody may be moving right now, and no sensor would tell it again
             self.evaluate()
@@ -696,7 +695,8 @@ class Coordinator:
             "checks": [{"camera": self._camera_name(camera), "photos": count} for camera, count in checks.items()],
             "recordings": len(records), "photos": sum(len(r.photos) for r in records), "video": round(sum(r.seconds() for r in records)),
             "cameras_failing": [self._name(camera) for camera in self.failing()], "enabled": self.enabled and self.public is not None, "disk_full": self._disk_full or self._queue_full,
-            "cloud": {"fine": self.cloud.fine, "waiting": self.index.waiting, "sent_mb": round(self.index.sent / 1e6), "limit_mb": CLOUD_MB, "full": self._cloud_full} if self.cloud else None,
+            # limit_mb: 0 is no limit. Messages written for 0.10 divide by a thousand and would fail without it
+            "cloud": {"fine": self.cloud.fine, "waiting": self.index.waiting, "sent_mb": round(self.index.sent / 1e6), "limit_mb": 0} if self.cloud else None,
             "free_gb": round(self.free_mb / 1000, 1) if self.free_mb is not None else None, "restart": self.time(restarts[0]) if restarts else None,
             "hints": [{"domain": issue.domain, "id": issue.issue_id, "new": issue.created.timestamp() >= since, "severity": str(issue.severity) if issue.severity else None} for issue in hints],
         }
@@ -755,7 +755,7 @@ class Coordinator:
         return {
             "key": key_id(self.public).hex() if self.public else None, "entities": entities(),
             "enabled": self.enabled, "guard": self.guard, "recording": self.record.id if self.record else None,
-            "disk_full": self._disk_full or self._queue_full, "cloud": {"fine": self.cloud.fine, "waiting": self.index.waiting, "sent": self.index.sent, "limit": CLOUD_MB * 1e6, "full": self._cloud_full} if self.cloud else None, "days": int(self.options[CONF_DAYS]), "size": self.index.size,
+            "disk_full": self._disk_full or self._queue_full, "cloud": {"fine": self.cloud.fine, "waiting": self.index.waiting, "sent": self.index.sent} if self.cloud else None, "days": int(self.options[CONF_DAYS]), "size": self.index.size,
             "first": self.index.records[0].start if self.index.records else None,
             "home": self.options[CONF_HOME], "door": self.options.get(CONF_DOOR),
             "cameras": [
