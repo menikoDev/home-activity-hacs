@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.11.0] - 2026-12-29
+
+### Added
+
+- How often every camera takes its regular photo is a setting now, from 10 seconds to an hour. It was 10 minutes, without a change it is one minute.
+
+### Changed
+
+- Video does not stop any more when 9 GB are in the cloud. Above 10 GB Cloudflare asks for money. How much is there depends on the days you keep it. The limits for the disk of Home Assistant stay.
+- The list of the regular photos is written to the disk every 10 minutes instead of after every photo. After a power cut the cloud tells what is missing.
+- The line under Check photos says Regular photos, because the time between them can be changed.
+
 ## [0.10.2] - 2026-12-28
 
 ### Fixed

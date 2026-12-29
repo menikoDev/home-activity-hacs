@@ -11,7 +11,7 @@ Video and photos of what happened at home, encrypted before they reach the disk,
 | **Guard** is on | any movement or the door | any movement or the door |
 | **Record** is on | at once, switches itself off after 10 minutes | at once |
 
-A photo every 5 seconds for the first 5 minutes of an event, then every 30 seconds. A camera that sees somebody later, or again after two minutes, has 5 minutes of its own. A pause of two minutes makes a new event. Guard goes off by itself when somebody comes home. Besides, while everything is watched every camera takes one photo every 10 minutes, whether something moves or not; these stand together as Check photos. A camera whose lens is covered is not asked. No sound is recorded.
+A photo every 5 seconds for the first 5 minutes of an event, then every 30 seconds. A camera that sees somebody later, or again after two minutes, has 5 minutes of its own. A pause of two minutes makes a new event. Guard goes off by itself when somebody comes home. Besides, while everything is watched every camera takes one photo every minute (setting **One photo every**), whether something moves or not; these stand together as Check photos. A camera whose lens is covered is not asked. No sound is recorded.
 
 **Megabytes.** Two rows of the day show what came to the cloud and what still waits on this disk, and every recording tells its size.
 
@@ -41,7 +41,7 @@ With Cloudflare R2 every encrypted file goes straight to the cloud. When it does
 
 The name is the address, the same on the disk and in the cloud: `2026-12-28/141503-a3f1/1798467303120_c1.hap` is day, event, time and camera. So no list can get lost. Cameras are only numbers, which number is which camera stands in the encrypted `start.hap` and `end.hap` of every event. Cloudflare can see times, sizes and numbers.
 
-Video is `<time>_c1_<length>.hav`. Above 9 GB in the cloud video stops and photos go on, so the free 10 GB are enough.
+Video is `<time>_c1_<length>.hav`. The cloud has no limit here: old recordings go after the days you keep them there. 10 GB are free at Cloudflare, more costs money.
 
 Home Activity never deletes or overwrites in the cloud. Set two rules on the bucket: a lock for as long as you want to be safe from deletion, and a lifecycle rule that deletes one day later than your days here. Then: Settings → Devices & services → Home Activity → ⋮ → Reconfigure. The keys are saved in Home Assistant like the passwords of other integrations, so they are also in its backups. Use a token for this one bucket only.
 
