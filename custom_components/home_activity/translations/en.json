@@ -15,7 +15,8 @@
           "watched": "Switches of cameras (shows when they were on)",
           "keep_days": "Keep photos for",
           "max_size_mb": "Space for photos",
-          "record_minutes": "Record switches itself off after"
+          "record_minutes": "Record switches itself off after",
+          "photo_every": "One photo every"
         },
         "data_description": {
           "someone_home": "On while somebody is home. Not known counts as nobody home.",
@@ -25,7 +26,8 @@
           "motion": "One for each room. While nobody is home, any of them starts photos.",
           "asleep": "Only for the page.",
           "watched": "The power switch of a camera. The page shows when it was on. If its name begins with the name of a camera above, both are one line.",
-          "max_size_mb": "On this disk. When it is full, the oldest photos go first. With a cloud this is the limit for photos that wait: they are never deleted, new ones stop."
+          "max_size_mb": "On this disk. When it is full, the oldest photos go first. With a cloud this is the limit for photos that wait: they are never deleted, new ones stop.",
+          "photo_every": "While everything is watched every camera takes one photo so often, also when nothing moves. Movement starts its own photos, every few seconds."
         }
       },
       "reconfigure": {
@@ -71,7 +73,8 @@
           "watched": "Switches of cameras (shows when they were on)",
           "keep_days": "Keep photos for",
           "max_size_mb": "Space for photos",
-          "record_minutes": "Record switches itself off after"
+          "record_minutes": "Record switches itself off after",
+          "photo_every": "One photo every"
         },
         "data_description": {
           "someone_home": "On while somebody is home. Not known counts as nobody home.",
@@ -81,7 +84,8 @@
           "motion": "One for each room. While nobody is home, any of them starts photos.",
           "asleep": "Only for the page.",
           "watched": "The power switch of a camera. The page shows when it was on. If its name begins with the name of a camera above, both are one line.",
-          "max_size_mb": "On this disk. When it is full, the oldest photos go first. With a cloud this is the limit for photos that wait: they are never deleted, new ones stop."
+          "max_size_mb": "On this disk. When it is full, the oldest photos go first. With a cloud this is the limit for photos that wait: they are never deleted, new ones stop.",
+          "photo_every": "While everything is watched every camera takes one photo so often, also when nothing moves. Movement starts its own photos, every few seconds."
         }
       },
       "zones": {
@@ -141,10 +145,6 @@
     "cloud_denied": {
       "title": "Home Activity: the cloud refuses the keys",
       "description": "Photos stay on this disk for now. Open Settings, Devices & services, Home Activity, Reconfigure and check the keys and the bucket."
-    },
-    "cloud_full": {
-      "title": "Home Activity: no more video, the cloud is almost full",
-      "description": "9 GB are used, 10 GB are free of charge. Photos go on. Video starts again when old recordings are gone. Fewer days need less space."
     }
   },
   "services": {
