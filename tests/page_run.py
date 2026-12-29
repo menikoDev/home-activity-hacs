@@ -24,7 +24,7 @@ BAD = []
 NOW = dt.datetime.now().astimezone().replace(hour=21, minute=10, second=0, microsecond=0)
 DAY0 = NOW.replace(hour=0, minute=0)
 PART = int(os.environ.get("PART", 0))  # 1 to 4 can run side by side, 0 is everything
-state = {"public": None, "photos": {}, "set": [], "calls": [], "broken": False, "empty": False, "cloud": {"fine": True, "waiting": 0, "sent": 1234000000, "limit": 9e9, "full": False}}
+state = {"public": None, "photos": {}, "set": [], "calls": [], "broken": False, "empty": False, "cloud": {"fine": True, "waiting": 0, "sent": 1234000000}}
 
 
 def check(name, got, want=True):
@@ -60,6 +60,9 @@ def events(day=0):
     for name, a, b, why, home, n, cams in EVENTS:
         photos = [[int((ts(a, day) + (ts(b, day) - ts(a, day)) * k / n) * 1000), "up" if cams == "both" and k % 3 == 2 else "entry"] for k in range(n)]
         out.append({"id": name, "start": ts(a, day), "end": ts(b, day), "reason": why, "home": home, "guard": False, "photos": photos, "video": videos(day) if name == "1104-e" else [], "bytes": 41_300_000 if name == "1104-e" else 0 if name == "1246-f" else n * 130_000})
+    if state.get("often"):  # a photo every minute from both cameras, the whole day
+        check = next(e for e in out if e["reason"] == "check")
+        check |= {"start": ts(1, day), "end": ts(1438, day), "photos": [[int(ts(m, day) * 1000) + (400 if cam == "up" else 0), cam] for m in range(1, 1438) for cam in ("entry", "up")]}
     return out
 
 
@@ -345,7 +348,7 @@ async def main():
                     # An event that still goes on gets more photos while it plays. The old photo stays until the next one is ready
                     await run("p.pick(p.day.list.find((e)=>e.id==='1049-d'));window.gone=0;const o=new MutationObserver(()=>{if(!q('.pic img').naturalWidth)gone++});await new Promise(r=>setTimeout(r,300));o.observe(q('.pic'),{childList:true,subtree:true});p.player.speed=4;const e=p.cur.event,all=e.photos;e.photos=all.slice(0,5);q('.play').click();setTimeout(()=>{e.photos=all},300)"); await until("!p.player.run&&p.player.t===p.cur.event.photos[13][0]", "plays the photos that came later too"); check("never an empty picture", await run("return gone"), 0); await run("p.player.speed=1")
                     await run("q('.then').click()"); check("next recording", await run("return p.cur.id"), "1104-e"); await run("q('.was').click()"); check("and the one before", await run("return p.cur.id"), "1049-d")
-                    check("movements stand together", await run("return [p.shadowRoot.querySelectorAll('.ev.many').length>0,p.shadowRoot.querySelectorAll('.ev.rec').length]"), [True, 6]); check('the regular photos are one line', await run("const e=p.day.list.find((e)=>e.id==='622-g');return [e.title,e.sub]"), ['Check photos', 'Every 10 minutes']); n = await run("return p.shadowRoot.querySelectorAll('.ev').length"); await run("q('.ev.many').click()"); check("and open by a tap", await run("return p.shadowRoot.querySelectorAll('.ev').length") > n); await run("q('.ev.many').click()")
+                    check("movements stand together", await run("return [p.shadowRoot.querySelectorAll('.ev.many').length>0,p.shadowRoot.querySelectorAll('.ev.rec').length]"), [True, 6]); check('the regular photos are one line', await run("const e=p.day.list.find((e)=>e.id==='622-g');return [e.title,e.sub]"), ['Check photos', 'Regular photos']); n = await run("return p.shadowRoot.querySelectorAll('.ev').length"); await run("q('.ev.many').click()"); check("and open by a tap", await run("return p.shadowRoot.querySelectorAll('.ev').length") > n); await run("q('.ev.many').click()")
                     check("while nobody was home", await run("return [...p.shadowRoot.querySelectorAll('.gone button')].map((b)=>b.textContent)"), ["Nobody home 17:35–18:251 recording · door opened 1×", "Nobody home 10:18–12:232 recordings · door opened 1×"])
                     for f, n in (("photo", 6), ("door", 5), ("away", 5)):
                         await run(f"q('[data-f={f}]').click()"); print("   filter", f, await run("return txt('.lh')"))
@@ -410,7 +413,12 @@ async def main():
                     await size(390, 844); await go("/"); await shot("phone_locked", 390, 844); await run(f"q('.keybox textarea').value='  '+{json.dumps(text)}.replace('.','.\\n')+' ';q('[data-k=paste]').click()"); await until("q('.pic img').naturalWidth&&!q('.pic img').hidden", "a key with line breaks opens"); await run("p.pick(p.day.list.find((e)=>e.id==='1104-e'))"); await run("p.player.stop()"); await asyncio.sleep(.6); await shot("phone", 390, 844, True)
                     state["cloud"] = None; await go("/"); check("without a cloud one row", await run("return [...p.shadowRoot.querySelectorAll('.lanes svg text.n')].map((t)=>t.textContent).slice(-1)"), ["Disk"]); check("foot without a cloud", await run("return txt('.foot')"), "Recordings are kept for 14 days and take 412 MB now")
                     for n, want in ((0, "all of them are in the cloud"), (1, "1 file waits here for the cloud"), (7, "7 files wait here for the cloud")):
-                        state["cloud"] = {"fine": not n, "waiting": n, "sent": 1234000000, "limit": 9e9, "full": False}; await go("/"); await until("txt('.foot').length>9", "foot"); check("foot", await run("return txt('.foot')"), "Recordings are kept for 14 days · " + want + ", 1.2 GB of 9.0 GB")
+                        state["cloud"] = {"fine": not n, "waiting": n, "sent": 1234000000}; await go("/"); await until("txt('.foot').length>9", "foot"); check("foot", await run("return txt('.foot')"), "Recordings are kept for 14 days · " + want + ", 1.2 GB")
+                    # A photo a minute: the page stays quick, the motion is still found
+                    state["often"] = True; await go("/"); await until("p.day&&q('.lanes svg')", "a day full of photos"); await run("p.motion(false)"); await run("p.pick(p.day.list.find((e)=>e.kind==='check'))"); await asyncio.sleep(1)
+                    took = await run("const t=[],m=(f)=>{const a=performance.now();f();t.push(Math.round(performance.now()-a))};m(()=>p.draw());m(()=>{q('.lanes').was='';p.timeline()});m(()=>p.player.bar());return t"); print("   ms: list, timeline, bar", took); check("quick with 2874 photos", max(took) < 150)
+                    check("marks share a place", await run("return p.shadowRoot.querySelectorAll('.marks .mp').length<=1001")); check("the photos can be stepped through", await run("const a=p.player.t;p.player.seek(p.player.next(a));await new Promise((r)=>setTimeout(r,600));return p.player.t>a")); await shot("often", 1440, 1000); await shot("often_phone", 390, 844)
+                    await run("p.motion(true)"); check("only motion hides them", await run("return p.shown().some((e)=>e.kind==='check'&&e!==p.cur)"), False); state["often"] = False
                     state["cloud"] = None
                     # The key is lost: a new one. The old photo stays closed, a new one opens
                     await size(1440, 1000); await go("/"); await run("q('.lk').click()"); await until("q('.pic').textContent.includes('Locked')", "locked again"); await go("/?plain"); check("no admin: cannot replace the key", await run("return !q('[data-k=lost]')&&!!q('[data-k=paste]')"))
